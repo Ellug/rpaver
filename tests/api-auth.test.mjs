@@ -21,7 +21,7 @@ after(async () => {
   await app.close();
 });
 
-for (const route of ["copyFile", "moveFile", "moveAllFiles", "download-album", "txt2img"]) {
+for (const route of ["copyFile", "moveFile", "moveAllFiles", "download-album"]) {
   test(`POST /api/${route} requires authentication before processing the body`, async () => {
     const response = await fetch(`${origin}/api/${route}`, {
       method: "POST",

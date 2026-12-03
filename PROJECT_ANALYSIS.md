@@ -9,7 +9,7 @@
 - **데이터베이스(Database)**: 모든 애플리케이션 데이터(사용자, 캐릭터 등)를 저장하기 위한 Firestore.
 - **스토리지(Storage)**: 사용자가 업로드한 이미지와 같은 파일을 위한 Firebase Storage.
 
-이 애플리케이션은 리치 텍스트 에디터(**Tiptap**), AI 기반 이미지 생성(아마도 **Vertex AI** 사용), 그리고 동적인 게시판 스타일의 콘텐츠 구성 시스템을 특징으로 합니다.
+이 애플리케이션은 리치 텍스트 에디터(**Tiptap**)와 게시판을 사용해 콘텐츠를 구성합니다.
 
 ---
 
@@ -29,7 +29,7 @@
 
 - **API 계층**: 백엔드는 `app/api/` 디렉터리에 위치한 서버리스 함수들로 구성됩니다. 이 라우트들은 프론트엔드에서 안전한 서버 측 작업을 수행하기 위해 호출됩니다.
 - **Admin SDK**: API 라우트들은 **Firebase Admin SDK** (`firebase-admin`)를 사용하여 높은 권한으로 Firebase 서비스와 상호작용합니다. 이는 백엔드 작업에 대한 정확하고 안전한 접근 방식입니다.
-- **서비스**: 백엔드 서비스에는 파일 조작(복사, 이동), 대량 다운로드(스토리지 파일 압축), AI 모델 연동(`txt2img`) 등이 포함됩니다.
+- 백엔드는 파일 복사와 이동, 앨범의 ZIP 다운로드를 처리합니다.
 
 ---
 
@@ -42,8 +42,7 @@ rpaver/
 │   │   ├── copyFile/     # Firebase Storage 내 파일 복사.
 │   │   ├── download-album/ # Storage의 폴더를 압축하여 다운로드.
 │   │   ├── moveAllFiles/ # Storage 경로 간에 여러 파일 이동.
-│   │   ├── moveFile/     # Storage 내 단일 파일 이동.
-│   │   └── txt2img/      # AI 모델을 통한 텍스트-이미지 생성 처리.
+│   │   └── moveFile/     # Storage 내 단일 파일 이동.
 │   ├── board/            # 메인 콘텐츠 섹션 (게시판 등).
 │   │   ├── character/    # 캐릭터 생성, 조회, 수정 페이지.
 │   │   ├── free/         # "자유" 게시판 섹션.
@@ -51,7 +50,6 @@ rpaver/
 │   │   └── ...           # 'item', 'worldset' 같은 다른 게시판 카테고리.
 │   ├── gallery/          # 이미지 갤러리 섹션.
 │   ├── login/            # 사용자 인증 페이지.
-│   ├── play/             # 텍스트 생성기, Vertex AI 플레이그라운드 등 상호작용 도구.
 │   ├── profile/          # 사용자 프로필 페이지.
 │   ├── search/           # 검색 결과 페이지.
 │   ├── layout.tsx        # 최상위 레이아웃, 전역 Context Provider로 앱을 감쌈.
@@ -73,8 +71,7 @@ rpaver/
 └── utils/                # 유틸리티 함수.
     ├── downloadZip.ts    # 앨범 다운로드 시작을 위한 클라이언트 측 로직.
     ├── FormatText.tsx    # 텍스트 서식용 컴포넌트.
-    ├── useImageNavigator.ts # 갤러리 이미지 네비게이션용 훅.
-    └── VertexGen.ts      # Google Vertex AI와 상호작용하는 로직.
+    └── useImageNavigator.ts # 갤러리 이미지 네비게이션용 훅.
 ```
 
 ---
@@ -95,7 +92,7 @@ rpaver/
     - 이 데이터는 전체 컴포넌트 트리에 제공됩니다. 어떤 컴포넌트든 `useUserContext` 또는 `useCharacterContext` 훅을 통해 전체 사용자 또는 캐릭터 목록에 접근할 수 있습니다.
 
 3.  **서버 측 작업**:
-    - 보안이나 무거운 연산(파일 조작, AI 생성 등)이 필요한 작업의 경우, 클라이언트 컴포넌트는 `app/api/`에 있는 Next.js API 라우트로 `fetch` 요청을 보냅니다.
+    - 클라이언트 컴포넌트는 파일 복사·이동과 앨범 다운로드를 위해 `app/api/`에 있는 Next.js API 라우트로 `fetch` 요청을 보냅니다.
     - 이 라우트들은 Firebase Admin SDK를 사용하여 필요한 작업을 수행하고 응답을 반환합니다. 예를 들어, `app/api/download-album/route.ts`는 스토리지에서 여러 파일을 가져와 서버에서 `JSZip`을 사용해 `.zip` 파일을 생성한 후 클라이언트로 스트리밍합니다.
 
 ---

@@ -16,7 +16,6 @@ const menus = [
   { id: "gallery", name: "갤러리", links: [
     { label: "캐릭터", route: "/gallery/library" },
     { label: "저장소", route: "/gallery/stock" },
-    { label: "AI", route: "/gallery/ai" },
     { label: "폴더", route: "/gallery/folder" },
   ] },
   { id: "chat", name: "채팅", links: [
