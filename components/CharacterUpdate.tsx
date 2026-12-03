@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { db, storage } from "@/libs/firebaseConfig";
-import { collection, addDoc, doc, setDoc, updateDoc, serverTimestamp } from "firebase/firestore";
+import { collection, doc, serverTimestamp, writeBatch } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
 import { useRouter } from "next/navigation";
 import { useParams } from "next/navigation";
@@ -44,20 +44,24 @@ export default function CharacterUpdate({ character, isEdit = false }: { charact
 
   // 🔹 기존 캐릭터 이미지 불러오기 (Storage)
   useEffect(() => {
-    if (!characterId) return;
+    if (!characterId || !character?.name) return;
+    let active = true;
+    const folderName = character.family ? `${character.name} ${character.family}` : character.name;
     const fetchCharacterImages = async () => {
       setLoading(true);
-      const folderName = formData.family ? `${formData.name} ${formData.family}` : formData.name;
-      const folderPath = `charactersIMG/${folderName}/`;
-      
-      const urls = await fetchImagesFromStorage(folderPath);
-      setImageUrls(urls);
-      setLoading(false);
+      try {
+        const urls = await fetchImagesFromStorage(`charactersIMG/${folderName}/`);
+        if (active) setImageUrls(urls);
+      } catch (error) {
+        console.error("캐릭터 이미지를 불러오지 못했습니다.", error);
+      } finally {
+        if (active) setLoading(false);
+      }
     };
   
     fetchCharacterImages();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [characterId]);
+    return () => { active = false; };
+  }, [characterId, character?.name, character?.family]);
   
 
   // 입력값 변경 핸들러
@@ -84,18 +88,22 @@ export default function CharacterUpdate({ character, isEdit = false }: { charact
         series: formData.series,
       };
 
-      if (isEdit === true && characterId) {
-        await updateDoc(doc(db, "character", characterId), basicCharacterData);
-        await updateDoc(doc(db, "character_detail", characterId), { ...formData, updatedAt: serverTimestamp() });
+      const batch = writeBatch(db);
+      const detail = { ...formData, updatedAt: serverTimestamp() };
+      if (isEdit) {
+        if (!characterId) throw new Error("수정할 캐릭터 ID가 없습니다.");
+        batch.update(doc(db, "character", characterId), basicCharacterData);
+        batch.update(doc(db, "character_detail", characterId), detail);
       } else {
-        const characterRef = await addDoc(collection(db, "character"), basicCharacterData);
-        const newCharacterId = characterRef.id;
-        await setDoc(doc(db, "character_detail", newCharacterId), { ...formData, updatedAt: serverTimestamp() });
+        const characterRef = doc(collection(db, "character"));
+        batch.set(characterRef, basicCharacterData);
+        batch.set(doc(db, "character_detail", characterRef.id), detail);
       }
-
+      await batch.commit();
       router.back();
     } catch (error) {
       console.error("🔥 저장 중 오류 발생:", error);
+      alert("캐릭터를 저장하지 못했습니다. 다시 시도해 주세요.");
     } finally {
       setLoading(false);
     }

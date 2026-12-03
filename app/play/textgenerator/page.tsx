@@ -1,7 +1,7 @@
 "use client";
 
-import { useAuth } from "@/contexts/AuthContext";
-import React, { useEffect, useRef, useState } from "react";
+import { postAuthenticatedJson } from "@/utils/authenticatedApi";
+import React, { useState } from "react";
 
 interface Txt2ImgPayload {
   prompt: string;
@@ -18,11 +18,8 @@ const initialPrompt = "masterpiece, best quality, amazing quality, ultra-detaile
 const initialNegativePrompt = "(worst quality, low quality, bad quality:1.2), jpeg artifacts, sketch, blurred, text, signature, watermark, username, mutated, deformed, ugly, disfigured, bad anatomy, long body, bad proportions, conjoined, bad ai-generated, bad hands, missing fingers, extra fingers, extra digits, fewer digits, cropped, simple background, (censored:1.2), (bad face, deformed face, disfigured face, poorly drawn face:1.4), (asymmetrical eyes, weird eyes, bad eyes:1.3), (blurred face, extra face, multiple faces, missing facial features:1.3)"
 
 export default function StableTextGenPage() {
-  const { userData } = useAuth();
-
   const [prompt, setPrompt] = useState(initialPrompt);
   const [negativePrompt, setNegativePrompt] = useState(initialNegativePrompt);
-  const [generatedImage, setGeneratedImage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [sampler, setSampler] = useState("DPM++ 2S a");
   const [useKarras, setUseKarras] = useState(false);
@@ -30,7 +27,6 @@ export default function StableTextGenPage() {
   const [width, setWidth] = useState(1216);
   const [height, setHeight] = useState(1216);
   const [steps, setSteps] = useState(50);
-  const generatedImageRef = useRef<HTMLImageElement>(null);
 
   const handleGenerate = async () => {
     if (!prompt.trim()) {
@@ -39,10 +35,9 @@ export default function StableTextGenPage() {
     }
 
     setLoading(true);
-    setGeneratedImage(null);
 
     try {
-      const requestBody: Txt2ImgPayload & { uid: string } = {
+      const requestBody: Txt2ImgPayload = {
         prompt,
         negative_prompt: negativePrompt,
         steps,
@@ -50,40 +45,25 @@ export default function StableTextGenPage() {
         width,
         height,
         sampler_index: sampler,
-        uid: userData?.uid || "anonymous",
         ...(useKarras &&
         ["DPM++ 2M SDE", "DPM++ 2S a", "DPM++ 3M SDE"].includes(sampler)
           ? { scheduler: "Karras" }
           : { scheduler: "Automatic" }),
       };
 
-      const response = await fetch("/api/txt2img", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(requestBody),
-      });
-
-      const data = await response.json();
-
-      if (data) {
-        alert("이미지 생성 요청. 생성이 완료되면 알람 드립니다.");
+      const response = await postAuthenticatedJson("/api/txt2img", requestBody);
+      if (!response.ok) {
+        const data = await response.json();
+        throw new Error(data.error || "이미지 생성 요청에 실패했습니다.");
       }
+      alert("이미지 생성 요청을 접수했습니다.");
     } catch (error) {
       console.error("이미지 생성 실패:", error);
-      alert("이미지 생성 중 네트워크 오류가 발생했습니다.");
+      alert(error instanceof Error ? error.message : "이미지를 요청하지 못했습니다.");
     } finally {
       setLoading(false);
     }
   };
-
-  useEffect(() => {
-    if (generatedImage && generatedImageRef.current) {
-      generatedImageRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
-    }
-  }, [generatedImage]);
-
 
   const sliders = [
     {
@@ -108,7 +88,7 @@ export default function StableTextGenPage() {
       label: "Width",
       value: width,
       min: 512,
-      max: 1214,
+      max: 1216,
       step: 64,
       setValue: (v: number) => setWidth(v),
       unit: "px",
@@ -117,7 +97,7 @@ export default function StableTextGenPage() {
       label: "Height",
       value: height,
       min: 512,
-      max: 1214,
+      max: 1216,
       step: 64,
       setValue: (v: number) => setHeight(v),
       unit: "px",
@@ -223,16 +203,6 @@ export default function StableTextGenPage() {
         </button>
       </div>
 
-      {generatedImage && (
-        <div className="mt-10">
-          <img
-            ref={generatedImageRef}
-            src={generatedImage}
-            alt="Generated"
-            className="object-contain border border-gray-700 rounded-md"
-          />
-        </div>
-      )}
     </div>
   );
 }

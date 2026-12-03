@@ -1,11 +1,12 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from 'react';
-import { collection, getDocs, query, orderBy, doc, deleteDoc } from 'firebase/firestore';
+import { collection, getDocs, query, orderBy, doc, deleteDoc, limit, startAfter, type QueryDocumentSnapshot } from 'firebase/firestore';
 import { db, storage } from '@/libs/firebaseConfig';
 import { ref, deleteObject } from 'firebase/storage';
+import { FirebaseError } from 'firebase/app';
 import LoadingModal from '@/components/LoadingModal';
-import { useUserContext } from "@/contexts/UserContext";
+import { useUserProfiles } from "@/utils/useUserProfiles";
 import { useAuth } from "@/contexts/AuthContext";
 import LazyImage from '@/components/LazyImage';
 
@@ -20,78 +21,70 @@ type ImageData = {
   uid: string;
 };
 
-const VertextGalleryPage = () => {
-  const { users } = useUserContext();
+const VertexGalleryPage = () => {
   const { userData } = useAuth();
   const [images, setImages] = useState<ImageData[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedImage, setSelectedImage] = useState<ImageData | null>(null);
+  const users = useUserProfiles([selectedImage?.uid]);
 
+  const [cursor, setCursor] = useState<QueryDocumentSnapshot | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const lastDocument = useRef<QueryDocumentSnapshot | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
 
-  // Masonry 핵심 함수
-  const resizeAllGridItems = () => {
+  useEffect(() => {
+    let active = true;
+    const pageSize = 25;
+    setIsLoading(true);
+    setLoadError(false);
+
+    async function fetchPage() {
+      try {
+        const q = query(collection(db, "generator"), orderBy("createdAt", "desc"),
+          ...(cursor ? [startAfter(cursor)] : []), limit(pageSize));
+        const snapshot = await getDocs(q);
+        if (!active) return;
+        const page = snapshot.docs.map(document => ({
+          ...document.data() as Omit<ImageData, "id">,
+          id: document.id,
+        }));
+        lastDocument.current = snapshot.docs.at(-1) ?? null;
+        setHasMore(snapshot.size === pageSize);
+        setImages(previous => {
+          if (!cursor) return page;
+          const existing = new Set(previous.map(image => image.id));
+          return [...previous, ...page.filter(image => !existing.has(image.id))];
+        });
+      } catch (error) {
+        console.error("이미지를 불러오지 못했습니다.", error);
+        if (active) setLoadError(true);
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    }
+    fetchPage();
+    return () => { active = false; };
+  }, [cursor, attempt]);
+
+  useEffect(() => {
     const grid = gridRef.current;
     if (!grid) return;
-
-    const rowHeight = parseInt(window.getComputedStyle(grid).getPropertyValue('grid-auto-rows'));
-    const rowGap = parseInt(window.getComputedStyle(grid).getPropertyValue('gap'));
-
-    grid.querySelectorAll('.grid-item').forEach((item) => {
-      const content = item.querySelector('.content') as HTMLImageElement;
-      if (!content) return;
-      const rowSpan = Math.ceil((content.offsetHeight + rowGap) / (rowHeight + rowGap));
-      (item as HTMLElement).style.gridRowEnd = `span ${rowSpan}`;
-      (item as HTMLElement).style.visibility = 'visible';
-    });
-  };
-
-  // 이미지 불러오기
-  useEffect(() => {
-    const fetchImages = async () => {
-      try {
-        const q = query(collection(db, 'generator'), orderBy('createdAt', 'desc'));
-        const querySnapshot = await getDocs(q);
-
-        const fetchedImages: ImageData[] = querySnapshot.docs.map((doc) => {
-          const data = doc.data();
-          return {
-            id: doc.id,
-            imageUrl: data.imageUrl,
-            prompt: data.prompt,
-            createdAt: data.createdAt,
-            uid: data.uid,
-          };
-        });
-
-        setImages(fetchedImages);
-      } catch (error) {
-        console.error('Error fetching images:', error);
+    const observer = new ResizeObserver(entries => {
+      const style = getComputedStyle(grid);
+      const rowGap = parseFloat(style.rowGap);
+      const rowHeight = parseFloat(style.gridAutoRows);
+      for (const { target, contentRect } of entries) {
+        const item = target.parentElement;
+        const span = Math.ceil((contentRect.height + rowGap) / (rowHeight + rowGap));
+        if (item) item.style.gridRowEnd = `span ${Math.max(1, span)}`;
       }
-    };
-
-    fetchImages();
-  }, []);
-
-  // 이미지 변경시 재정렬
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      resizeAllGridItems();
-    }, 300); // 약간의 delay 필요
-
-    window.addEventListener('resize', resizeAllGridItems);
-    setIsLoading(false);
-    return () => {
-      clearTimeout(timer);
-      window.removeEventListener('resize', resizeAllGridItems);
-    };
+    });
+    grid.querySelectorAll(".content").forEach(element => observer.observe(element));
+    return () => observer.disconnect();
   }, [images]);
-
-  // 프롬프트 재사용
-  // const handleReusePrompt = (prompt: string) => {
-  //   sessionStorage.setItem("reusePrompt", prompt);
-  //   router.push("/play/vertexai");
-  // };
 
   // 삭제 기능
   const handleDelete = async (image: ImageData) => {
@@ -112,11 +105,12 @@ const VertextGalleryPage = () => {
     if (!confirm) return;
 
     try {
-      await deleteDoc(doc(db, "generator", image.id));
-
-      const fileName = image.imageUrl.split('%2F').pop()?.split('?')[0];
+      const fileName = ref(storage, image.imageUrl).name;
       const storageRef = ref(storage, `generator/${image.uid}/${fileName}`);
-      await deleteObject(storageRef);
+      await deleteObject(storageRef).catch(error => {
+        if (!(error instanceof FirebaseError && error.code === "storage/object-not-found")) throw error;
+      });
+      await deleteDoc(doc(db, "generator", image.id));
 
       setImages((prev) => prev.filter((img) => img.id !== image.id));
       setSelectedImage(null);
@@ -137,17 +131,23 @@ const VertextGalleryPage = () => {
         className="grid grid-cols-2 md:grid-cols-5 gap-6 auto-rows-[8px]"
       >
         {images.map((image) => (
-          <div key={image.id} className="grid-item overflow-hidden rounded-md invisible">
+          <div key={image.id} className="overflow-hidden rounded-md">
             <LazyImage
               src={image.imageUrl}
               alt={image.prompt}
               onClick={() => setSelectedImage(image)}
-              onLoad={resizeAllGridItems}
             />
           </div>
         ))}
       </div>
 
+      {loadError ? (
+        <button className="mt-4" onClick={() => setAttempt(value => value + 1)}>이미지를 불러오지 못했습니다. 다시 시도</button>
+      ) : hasMore && (
+        <button disabled={isLoading} className="mt-4 px-4 py-2 rounded bg-gray-700 text-white" onClick={() => setCursor(lastDocument.current)}>
+          이미지 더 보기
+        </button>
+      )}
       {/* 모달 */}
       {selectedImage && (
         <div className="fixed inset-0 bg-gray-900 bg-opacity-95 flex flex-col items-center justify-center z-50 p-4">
@@ -197,4 +197,4 @@ const VertextGalleryPage = () => {
   );
 };
 
-export default VertextGalleryPage;
+export default VertexGalleryPage;

@@ -1,42 +1,39 @@
-import { NextResponse } from "next/server";
-import { storage } from "@/libs/firebaseAdmin";
+import { ApiError, readJsonObject, requireAdmin, requireUser } from "@/libs/apiRequest";
+import { getBucket } from "@/libs/firebaseAdmin";
+import { moveObject, storageErrorResponse, validPath } from "@/libs/storageTransfer";
 
-const bucket = storage.bucket();
+function folderPrefix(value: unknown) {
+  const path = typeof value === "string" ? value.replace(/^\/+|\/+$/g, "") : "";
+  if (!validPath(path)) throw new ApiError(400, "올바른 폴더 경로를 입력하세요.");
+  return path + "/";
+}
 
-// 🔹 특정 폴더 내 모든 파일 이동 API
 export async function POST(req: Request) {
+  let moved = 0;
   try {
-    const { folderPath, targetFolder } = await req.json();
-
-    if (!folderPath || !targetFolder) {
-      return NextResponse.json({ success: false, error: "폴더 경로를 입력하세요." }, { status: 400 });
+    const uid = await requireUser(req);
+    await requireAdmin(uid);
+    const body = await readJsonObject(req);
+    const source = folderPrefix(body.folderPath);
+    const target = folderPrefix(body.targetFolder);
+    if (target.startsWith(source) || source.startsWith(target)) {
+      throw new ApiError(400, "원본과 대상 폴더의 경로가 겹칩니다.");
     }
 
-    console.log(`📡 폴더 이동 요청: ${folderPath} → ${targetFolder}`);
+    const bucket = getBucket();
+    let pageToken: string | undefined;
+    do {
+      const [files, next] = await bucket.getFiles({ prefix: source, autoPaginate: false, pageToken });
+      for (const file of files) {
+        await moveObject(bucket, file.name, target + file.name.slice(source.length), file.metadata.generation);
+        moved++;
+      }
+      pageToken = next?.pageToken;
+    } while (pageToken);
 
-    // 🔹 특정 폴더 내 모든 파일 가져오기
-    const [files] = await bucket.getFiles({ prefix: folderPath });
-
-    if (files.length === 0) {
-      return NextResponse.json({ success: false, error: "이동할 파일이 없습니다." }, { status: 404 });
-    }
-
-    for (const file of files) {
-      const oldPath = file.name;
-      const newPath = oldPath.replace(folderPath, targetFolder);
-
-      console.log(`📂 파일 이동: ${oldPath} → ${newPath}`);
-
-      const newFile = bucket.file(newPath);
-
-      // 🔹 파일 복사 후 원본 삭제 (이동)
-      await file.copy(newFile);
-      await file.delete();
-    }
-
-    return NextResponse.json({ success: true, message: "✅ 모든 파일 이동 완료!" });
+    if (!moved) throw new ApiError(404, "이동할 파일이 없습니다.");
+    return Response.json({ success: true, moved });
   } catch (error) {
-    console.error("🔥 파일 이동 오류:", error);
-    return NextResponse.json({ success: false, error: "서버 오류 발생" }, { status: 500 });
+    return storageErrorResponse(error, moved);
   }
 }

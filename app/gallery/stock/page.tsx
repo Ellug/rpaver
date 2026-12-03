@@ -1,41 +1,28 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { storage } from "@/libs/firebaseConfig";
-import { ref, getDownloadURL, uploadBytes } from "firebase/storage";
-import ImageModal from "@/components/ImageModal";
+import { ref, uploadBytes } from "firebase/storage";
+import GalleryAlbum from "@/components/GalleryAlbum";
 import LoadingModal from "@/components/LoadingModal";
-import { fetchGalleryFromStorage } from "@/utils/Storage";
-import LazyImage from "@/components/LazyImage";
-import { useImageNavigator } from "@/utils/useImageNavigator";
+import { useGalleryFolders } from "@/utils/useGalleryFolders";
 
 export default function GalleryStock() {
-  const [gallery, setGallery] = useState<{ folder: string; images: string[] }[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [expandedFolders, setExpandedFolders] = useState<{ [key: string]: boolean }>({});
+  const { folders, setFolders, loading, failed, retry } = useGalleryFolders("imgStock");
+  const [uploading, setUploading] = useState(false);
+  const [revisions, setRevisions] = useState<Map<string, number>>(new Map());
+  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
   const [selectedFolder, setSelectedFolder] = useState<string>("");
   const [newFolder, setNewFolder] = useState<string>("");
 
-  const { selectedItem, open, close, next, prev } = useImageNavigator<string>(gallery.map((g) => g.images));
-
-  // 저장소 폴더 가져오기
-  useEffect(() => {
-    const fetchGallery = async () => {
-      setIsLoading(true);
-      const data = await fetchGalleryFromStorage("imgStock/");
-      setGallery(data);
-      setIsLoading(false);
-    };
-
-    fetchGallery();
-  }, []);
-
   // 폴더별 토글 기능
   const handleToggle = (folder: string) => {
-    setExpandedFolders((prev) => ({
-      ...prev,
-      [folder]: !prev[folder],
-    }));
+    setExpandedFolders(previous => {
+      const next = new Set(previous);
+      if (next.has(folder)) next.delete(folder);
+      else next.add(folder);
+      return next;
+    });
   };
 
   // 이미지 업로드 핸들러
@@ -46,47 +33,40 @@ export default function GalleryStock() {
     }
     const files = Array.from(event.target.files);
 
-    setIsLoading(true);
+    const input = event.target;
+    setUploading(true);
     try {
-      const uploadPromises = files.map(async (file) => {
-        const fileRef = ref(storage, `imgStock/${selectedFolder}/${file.name}`);
-        await uploadBytes(fileRef, file);
-        return getDownloadURL(fileRef);
-      });
-
-      const newUrls = await Promise.all(uploadPromises);
-      setGallery((prevGallery) =>
-        prevGallery.map((folderData) =>
-          folderData.folder === selectedFolder
-            ? { ...folderData, images: [...folderData.images, ...newUrls] }
-            : folderData
-        )
-      );
-      alert('업로드가 완료됐습니다')
-      event.target.value = "";
-    } catch (error) {
-      alert('에러. 업로드가 실패했습니다.')
-      console.error("🔥 이미지 업로드 실패:", error);
+      const results = await Promise.allSettled(files.map(file =>
+        uploadBytes(ref(storage, `imgStock/${selectedFolder}/${file.name}`), file)
+      ));
+      const failures = results.filter(result => result.status === "rejected").length;
+      if (failures < files.length) {
+        setRevisions(previous => new Map(previous).set(selectedFolder, (previous.get(selectedFolder) ?? 0) + 1));
+      }
+      alert(failures ? `${files.length}개 중 ${failures}개 업로드에 실패했습니다.` : "업로드가 완료됐습니다.");
+    } finally {
+      input.value = "";
+      setUploading(false);
     }
-    setIsLoading(false);
   };
 
   // 새 폴더 추가 핸들러
   const handleAddFolder = () => {
     if (!newFolder.trim()) return;
-    if (gallery.some((folder) => folder.folder === newFolder)) {
+    if (folders.includes(newFolder)) {
       alert("⚠️ 이미 존재하는 폴더입니다.");
       return;
     }
 
-    setGallery((prev) => [...prev, { folder: newFolder, images: [] }]);
+    setFolders(previous => [...previous, newFolder]);
     setSelectedFolder(newFolder);
     setNewFolder("");
   };
 
   return (
     <div className="p-6 bg-gray-900 text-white rounded-lg shadow-lg max-w-7xl mx-auto">
-      {isLoading && <LoadingModal />}
+      {(loading || uploading) && <LoadingModal />}
+      {failed && <button onClick={retry}>폴더 목록을 불러오지 못했습니다. 다시 시도</button>}
 
       <h1 className="text-2xl font-bold mb-4">갤러리 저장소</h1>
       <div className="flex justify-between items-center mb-6">
@@ -115,7 +95,7 @@ export default function GalleryStock() {
               className="bg-gray-800 text-white px-3 py-2 rounded-md"
             >
               <option value="">📂 폴더 선택</option>
-              {gallery.map(({ folder }) => (
+              {folders.map(folder => (
                 <option key={folder} value={folder}>
                   {folder}
                 </option>
@@ -131,47 +111,23 @@ export default function GalleryStock() {
 
       {/* 저장소 리스트 */}
       <div className="space-y-6">
-        {gallery.map(({ folder, images }, folderIndex) => (
+        {folders.map(folder => (
           <div key={folder} className="border border-gray-700 p-4 rounded-lg">
             {/* 폴더 클릭 시 이미지 리스트 토글 */}
             <h2
               className={`text-2xl font-semibold mb-2 cursor-pointer hover:text-yellow-400 ${
-                expandedFolders[folder] ? "text-yellow-500" : "text-gray-300"
+                expandedFolders.has(folder) ? "text-yellow-500" : "text-gray-300"
               }`}
               onClick={() => handleToggle(folder)}
             >
-              📂 {folder} {expandedFolders[folder] ? "닫기" : "열기"}
+              📂 {folder} {expandedFolders.has(folder) ? "닫기" : "열기"}
             </h2>
 
-            {expandedFolders[folder] && (
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                {images.length > 0 ? (
-                  images.map((image, index) => (
-                    <LazyImage
-                      key={index}
-                      src={image}
-                      alt={`이미지 ${index}`}
-                      onClick={() => open(folderIndex, index)}
-                    />
-                  ))
-                ) : (
-                  <p className="text-gray-400">이미지 없음</p>
-                )}
-              </div>
-            )}
+            <GalleryAlbum key={revisions.get(folder) ?? 0} path={`imgStock/${folder}`} expanded={expandedFolders.has(folder)} />
           </div>
         ))}
       </div>
 
-      {/* 선택된 이미지가 있을 경우 모달 표시 */}
-      {selectedItem && (
-        <ImageModal
-          imageUrl={selectedItem}
-          onClose={close}
-          onNext={next}
-          onPrev={prev}
-        />
-      )}
     </div>
   );
 }

@@ -2,11 +2,11 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { db, storage } from "@/libs/firebaseConfig";
-import { collection, addDoc, Timestamp } from "firebase/firestore";
+import { db } from "@/libs/firebaseConfig";
+import { collection, doc, setDoc, Timestamp } from "firebase/firestore";
 import { useAuth } from "@/contexts/AuthContext";
 import TiptapEditor from "@/components/TiptapEditor";
-import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
+import { usePostImages } from "@/utils/usePostImages";
 import LoadingModal from "@/components/LoadingModal";
 
 export default function AddPostPage() {
@@ -15,57 +15,21 @@ export default function AddPostPage() {
 
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
-  const [imageFiles, setImageFiles] = useState<File[]>([]);
+  const [postRef] = useState(() => doc(collection(db, "free_board")));
+  const { insertImages, preparePost } = usePostImages();
   const [loading, setLoading] = useState(false);
 
-  // 이미지 업로드 파일 저장 + 에디터에 삽입
-  const handleImageUpload = (files: FileList | null, insertImage: (url: string) => void) => {
-    if (!files) return;
-    const newFiles = Array.from(files);
-  
-    setImageFiles((prev) => [...prev, ...newFiles]);
-  
-    // 로컬 URL을 만들어 에디터에 미리보기 삽입
-    newFiles.forEach((file) => {
-      const localUrl = URL.createObjectURL(file);
-      insertImage(localUrl);
-    });
-  };
-
-  // Firebase Storage 업로드 및 URL 변환
-  const uploadImages = async () => {
-    const uploadedImageUrls: string[] = [];
-    for (const file of imageFiles) {
-      const imageRef = ref(storage, `postImages/${Date.now()}_${file.name}`);
-      await uploadBytes(imageRef, file);
-      const imageUrl = await getDownloadURL(imageRef);
-      uploadedImageUrls.push(imageUrl);
-    }
-    return uploadedImageUrls;
-  };
-
-  // 게시글 업로드 함수
   const handleSubmit = async () => {
     if (!userData) return alert("로그인이 필요합니다.");
     if (!title.trim() || !content.trim()) return alert("제목과 내용을 입력하세요.");
     setLoading(true);
   
     try {
-      const imageUrls = await uploadImages(); // Firebase Storage에 업로드 후 URL 리스트 받기
-      let finalContent = content;
-  
-      // 본문 내 로컬 이미지 URL을 Firebase Storage URL로 변경
-      imageUrls.forEach((url, index) => {
-        const localUrl = URL.createObjectURL(imageFiles[index]);
-        finalContent = finalContent.replace(localUrl, url);
-      });
-  
-      // Firestore에 게시글 저장 (이미지 URL 목록 포함)
-      await addDoc(collection(db, "free_board"), {
+      const body = await preparePost(content);
+      await setDoc(postRef, {
         title,
-        content: finalContent,
+        ...body,
         author: userData.uid,
-        images: imageUrls,
         views: 0,
         likes: [],
         comments: [],
@@ -75,10 +39,10 @@ export default function AddPostPage() {
       alert("게시글이 등록되었습니다.");
       router.back();
     } catch (error) {
-      console.error("🔥 게시글 업로드 실패:", error);
+      console.error("게시글 업로드 실패:", error);
+      alert("게시글을 저장하지 못했습니다. 다시 시도해 주세요.");
     } finally {
       setLoading(false);
-      setImageFiles([]); // 업로드 후 이미지 목록 초기화
     }
   };
   
@@ -99,7 +63,7 @@ export default function AddPostPage() {
       />
 
       {/* 본문 입력 */}
-      <TiptapEditor content={content} onChange={setContent} onImageUpload={handleImageUpload} />
+      <TiptapEditor content={content} onChange={setContent} onImageUpload={(files, insert) => insertImages(postRef.id, files, insert)} />
 
       {/* 게시 버튼 */}
       <div className="flex justify-center mt-6">

@@ -2,13 +2,12 @@
 
 import React, { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { doc, getDoc, deleteDoc } from "firebase/firestore";
-import { ref, deleteObject } from "firebase/storage";
-import { db, storage } from "@/libs/firebaseConfig";
+import { doc, getDoc } from "firebase/firestore";
+import { deleteItem } from "@/utils/saveItem";
+import { db } from "@/libs/firebaseConfig";
 import LoadingModal from "@/components/LoadingModal";
 import ImageModal from "@/components/ImageModal";
-import { useUserContext } from "@/contexts/UserContext";
-// @ts-expect-error: TypeScript가 Slider 모듈을 인식하지 못함
+import { useUserProfiles } from "@/utils/useUserProfiles";
 import Slider from "react-slick";
 import "slick-carousel/slick/slick.css";
 import "slick-carousel/slick/slick-theme.css";
@@ -33,20 +32,25 @@ interface Item {
 export default function ItemDetailPage() {
   const router = useRouter();
   const { id } = useParams();
-  const { users } = useUserContext();
 
   const [item, setItem] = useState<Item | null>(null);
+  const users = useUserProfiles([item?.author]);
   const [loading, setLoading] = useState<boolean>(true);
-  const { selectedItem, open, close, next, prev } = useImageNavigator<string>([item?.pages.map(p => p.imageUrl) ?? []]);
+  const imageUrls = React.useMemo(() => item?.pages.map(page => page.imageUrl).filter(Boolean) ?? [], [item]);
+  const { selectedItem, open, close, next, prev } = useImageNavigator([imageUrls]);
 
   useEffect(() => {
     if (!id) return;
 
+    let active = true;
+    setItem(null);
+    setLoading(true);
     const fetchItem = async () => {
       try {
         const docRef = doc(db, "items", id as string);
         const docSnap = await getDoc(docRef);
 
+        if (!active) return;
         if (docSnap.exists()) {
           const itemData = docSnap.data();
 
@@ -55,8 +59,8 @@ export default function ItemDetailPage() {
             category: itemData.category || "카테고리 없음",
             name: itemData.name || "이름 없음",
             pages: itemData.pages || [],
-            created: itemData.created?.toMillis() || Date.now(),
-            updatedAt: itemData.created?.toMillis() || Date.now(),
+            created: itemData.created?.toMillis?.() ?? 0,
+            updatedAt: itemData.updatedAt?.toMillis?.() ?? itemData.created?.toMillis?.() ?? 0,
             author: itemData.author || "unknown",
           });
         } else {
@@ -66,11 +70,12 @@ export default function ItemDetailPage() {
       } catch (error) {
         console.error("🔥 Firestore에서 데이터 가져오기 실패:", error);
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
     fetchItem();
+    return () => { active = false; };
   }, [id, router]);
 
   // 🔹 작성자 정보 찾기 (UserContext 사용)
@@ -86,15 +91,7 @@ export default function ItemDetailPage() {
 
     setLoading(true);
     try {
-      await deleteDoc(doc(db, "items", item.id));
-
-      // 🔹 Storage 폴더 삭제
-      for (const page of item.pages) {
-        if (page.imageUrl) {
-          const storageRef = ref(storage, page.imageUrl);
-          await deleteObject(storageRef);
-        }
-      }
+      await deleteItem(item.id);
 
       alert("사전이 삭제되었습니다.");
       router.push("/board/item");
@@ -120,7 +117,7 @@ export default function ItemDetailPage() {
       {/* 이미지 슬라이더 */}
       <div className="relative flex justify-center mb-6">
         <div className="w-[95%]">
-          <Slider dots infinite speed={200} slidesToShow={1} slidesToScroll={1} arrows adaptiveHeight >
+          <Slider dots lazyLoad="ondemand" infinite={item.pages.length > 1} speed={200} slidesToShow={1} slidesToScroll={1} arrows adaptiveHeight >
             {item.pages.map((page, index) => (
               <div key={index} className="flex flex-col items-center h-[100vh]">
                 {/* 이미지 영역 */}
@@ -130,7 +127,7 @@ export default function ItemDetailPage() {
                     alt={`페이지 ${index + 1}`}
                     tabIndex={-1}
                     className="rounded-lg w-[90%] mx-auto h-[250px] md:h-[400px] object-contain cursor-pointer hover:scale-[1.02] transition-transform"
-                    onClick={() => open(0, index)}
+                    onClick={() => open(0, imageUrls.indexOf(page.imageUrl))}
                   />
                 ) : (
                   <div className="w-full h-80 flex items-center justify-center bg-gray-800 rounded-lg text-gray-500">
@@ -157,7 +154,7 @@ export default function ItemDetailPage() {
           <p className="mt-2 text-gray-400">등록일: {new Date(item.created).toLocaleDateString("ko-KR")}</p>
         </div>
         <div className="flex items-center gap-3">
-          <img src={authorData.picture} alt={authorData.name} className="w-10 h-10 rounded-full border border-gray-500" />
+          <img src={authorData.picture || "/default-profile.png"} alt={authorData.name} className="w-10 h-10 rounded-full border border-gray-500" />
           <p className="text-lg font-semibold">{authorData.name}</p>
         </div>
       </div>

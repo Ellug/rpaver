@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useEffect, useState, useRef } from "react";
-import { doc, updateDoc, onSnapshot } from "firebase/firestore";
+import React, { useCallback, useEffect, useState, useRef } from "react";
+import { doc, updateDoc, serverTimestamp } from "firebase/firestore";
 import { db } from "@/libs/firebaseConfig";
 import { formatCreatedAt } from "@/utils/FormatKoreaTime";
 import FormatGuide from "@/components/FormateGuide";
@@ -14,6 +14,56 @@ interface EditorHeaderProps {
   updatedAt: string;
 }
 
+function HeaderField({ documentId, field, value, className }: {
+  documentId: number; field: "title" | "date"; value: string; className: string;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const pending = useRef<string | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const revision = useRef(0);
+  const label = field === "title" ? "제목" : "날짜";
+
+  const flush = useCallback(() => {
+    clearTimeout(timer.current);
+    const text = pending.current;
+    if (text === null) return;
+    pending.current = null;
+    const submitted = revision.current;
+    setFailed(false);
+    void updateDoc(doc(db, "history", String(documentId)), { [field]: text, updatedAt: serverTimestamp() })
+      .then(() => {
+        if (submitted === revision.current) setDraft(null);
+      }).catch(() => {
+        if (submitted === revision.current) {
+          pending.current = text;
+          setFailed(true);
+        }
+      });
+  }, [documentId, field]);
+
+  useEffect(() => () => flush(), [flush]);
+
+  return (
+    <>
+      <input
+        type="text" aria-label={label} value={draft ?? value} className={className}
+        onChange={event => {
+          const text = event.target.value;
+          revision.current++;
+          pending.current = text;
+          setDraft(text);
+          setFailed(false);
+          clearTimeout(timer.current);
+          timer.current = setTimeout(flush, 1500);
+        }}
+        onBlur={flush}
+      />
+      {failed && <button onClick={flush} className="text-sm text-red-400">{label} 저장 실패 · 다시 시도</button>}
+    </>
+  );
+}
+
 const EditorHeader: React.FC<EditorHeaderProps> = ({
   documentId,
   initialTitle,
@@ -21,80 +71,25 @@ const EditorHeader: React.FC<EditorHeaderProps> = ({
   createdAt,
   updatedAt,
 }) => {
-  const [title, setTitle] = useState<string>(initialTitle);
-  const [date, setDate] = useState<string>(initialDate);
   const [showHelp, setShowHelp] = useState(false);
-  const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-
-  useEffect(() => {
-    if (!documentId) return;
-
-    // Firestore 실시간 동기화 (history - 제목 및 날짜)
-    const historyDocRef = doc(db, "history", `${documentId}`);
-    const unsubscribe = onSnapshot(historyDocRef, (snapshot) => {
-      if (snapshot.exists()) {
-        const data = snapshot.data();
-        setTitle(data.title || "");
-        setDate(data.date || "");
-      }
-    });
-
-    return () => unsubscribe();
-  }, [documentId]);
-
-  // 제목 저장 함수
-  const saveTitle = async (newTitle: string) => {
-    const historyDocRef = doc(db, "history", `${documentId}`);
-    await updateDoc(historyDocRef, { title: newTitle });
-  };
-
-  const handleTitleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setTitle(e.target.value);
-    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
-    saveTimeoutRef.current = setTimeout(() => saveTitle(e.target.value), 1500);
-  };
-
-  const handleTitleBlur = () => {
-    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
-    saveTitle(title);
-  };
-
-  // 날짜 저장 함수
-  const saveDate = async (newDate: string) => {
-    const historyDocRef = doc(db, "history", `${documentId}`);
-    await updateDoc(historyDocRef, { date: newDate });
-  };
-
-  const handleDateChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setDate(e.target.value);
-    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
-    saveTimeoutRef.current = setTimeout(() => saveDate(e.target.value), 1500);
-  };
-
-  const handleDateBlur = () => {
-    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
-    saveDate(date);
-  };
 
   return (
     <div className="flex justify-between items-center p-4">
       {/* 좌측: 제목 및 날짜 */}
       <div className="flex flex-col gap-2">
         {/* 날짜 입력 필드 */}
-        <input
-          type="text"
-          value={date}
-          onChange={handleDateChange}
-          onBlur={handleDateBlur}
+        <HeaderField
+          documentId={documentId}
+          field="date"
+          value={initialDate}
           className="w-[60%] text-sm text-gray-300 bg-transparent border-none outline-none focus:ring-2 focus:ring-gray-500 px-2 rounded-md"
         />
 
         {/* 제목 입력 필드 */}
-        <input
-          type="text"
-          value={title}
-          onChange={handleTitleChange}
-          onBlur={handleTitleBlur}
+        <HeaderField
+          documentId={documentId}
+          field="title"
+          value={initialTitle}
           className="md:w-[800px] text-2xl font-bold bg-transparent border-none outline-none focus:ring-2 focus:ring-gray-500 px-2 rounded-md"
         />
 

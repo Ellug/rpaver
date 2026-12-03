@@ -1,14 +1,10 @@
+import { postAuthenticatedJson } from "@/utils/authenticatedApi";
+
 export const downloadAlbum = async (folderName: string) => {
   try {
-    const res = await fetch("/api/download-album", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        folder: folderName,
-        folderPath: `charactersIMG/${folderName}`,
-      })
+    const res = await postAuthenticatedJson("/api/download-album", {
+      folder: folderName,
+      folderPath: `charactersIMG/${folderName}`,
     });
 
     if (!res.ok) throw new Error("ZIP 응답 실패");

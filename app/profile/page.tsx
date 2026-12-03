@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { db, auth, storage } from "@/libs/firebaseConfig";
 import { doc, updateDoc } from "firebase/firestore";
@@ -17,6 +17,10 @@ export default function ProfilePage() {
   const [picture, setPicture] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
   const [showPicker, setShowPicker] = useState(false);
+
+  useEffect(() => {
+    if (preview?.startsWith("blob:")) return () => URL.revokeObjectURL(preview);
+  }, [preview]);
 
   // 프로필 이미지 선택 시 미리보기 적용
   const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -35,7 +39,7 @@ export default function ProfilePage() {
     try {
       const updatedUserData = { ...userData, picture: imageUrl };
 
-      await updateDoc(doc(db, "users", userData.uid), updatedUserData);
+      await updateDoc(doc(db, "users", userData.uid), { picture: imageUrl });
       setUserData(updatedUserData); // 로컬 상태 업데이트
       setPreview(imageUrl);
       setPicture(null);
@@ -68,7 +72,9 @@ export default function ProfilePage() {
         picture: pictureUrl,
       };
 
-      await updateDoc(doc(db, "users", userData.uid), updatedUserData);
+      await updateDoc(doc(db, "users", userData.uid), picture ? { name, picture: pictureUrl } : { name });
+      setPreview(pictureUrl || "/default-profile.png");
+      setPicture(null);
       setUserData(updatedUserData); // 로컬 상태 업데이트
 
       alert("프로필이 업데이트되었습니다.");

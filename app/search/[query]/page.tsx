@@ -1,24 +1,24 @@
 "use client";
 
 import { useParams, useSearchParams } from "next/navigation";
-import { useState, useEffect } from "react";
 import CategorySelector from "../components/CategorySelector";
 import CharacterResults from "../components/CharacterResults";
 import GalleryResults from "../components/GalleryResults";
 import HistoryResults from "../components/HistoryResults";
 import ItemResults from "../components/ItemResults";
+import { searchCategories } from "@/utils/searchCategories";
 
 
 export default function SearchResults() {
-  const params = useParams();
+  const params = useParams<{ query: string }>();
   const searchParams = useSearchParams();
-  const categoryValue = searchParams.get("category") || "all";
-  const [queryText, setQueryText] = useState<string>("");
-
-  useEffect(() => {
-    if (!params.query) return;
-    setQueryText(decodeURIComponent(params.query as string));
-  }, [params.query]);
+  const categoryValue = searchCategories.find(category => category.value === searchParams.get("category"))?.value ?? "character";
+  let queryText = params.query;
+  try {
+    queryText = decodeURIComponent(queryText);
+  } catch {
+    // Keep literal percent signs readable if the segment is already decoded.
+  }
 
   return (
     <div className="max-w-7xl mx-auto mt-12">

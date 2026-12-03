@@ -2,14 +2,7 @@
 
 import { useRouter, useParams } from "next/navigation";
 
-const categories = [
-  // { name: "전체", value: "all" },
-  // { name: "자유", value: "free" },
-  { name: "캐릭터", value: "character" },
-  { name: "히스토리", value: "history" },
-  { name: "아이템", value: "items" },
-  { name: "갤러리", value: "gallery" },
-];
+import { searchCategories } from "@/utils/searchCategories";
 
 export default function CategorySelector({ currentCategory }: { currentCategory: string }) {
   const router = useRouter();
@@ -23,7 +16,7 @@ export default function CategorySelector({ currentCategory }: { currentCategory:
 
   return (
     <div className="flex space-x-4 border-b border-opacity-50 pb-2 mb-4">
-      {categories.map((cat) => (
+      {searchCategories.map((cat) => (
         <button
           key={cat.value}
           className={`relative px-4 py-2 text-black rounded-md font-bold hover:scale-[1.1] overflow-hidden ${

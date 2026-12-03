@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
-import { useCharacterContext } from "@/contexts/CharacterContext";
+import React, { useMemo, useState } from "react";
+import { useCharacters } from "@/utils/useCharacters";
 import { useRouter } from "next/navigation";
+import { makeHighlighter } from "@/utils/searchText";
 import LoadingModal from "@/components/LoadingModal";
 import { useYearContext } from "@/contexts/YearContext";
 
@@ -32,15 +33,25 @@ const columns: Column[] = [
   { key: "body", label: "신체" },
 ];
 
+function sortValue(character: Character, key: SortKey) {
+  if (key === "birth") {
+    const year = Number.parseInt(character.birth, 10);
+    return Number.isFinite(year) ? year : null;
+  }
+  const body = character.body || "";
+  if (key === "chest") return body.match(/\b([A-Z])\b/)?.[1] ?? null;
+  const match = body.match(key === "height" ? /(\d+)\s?cm/ : /(\d+)\s?kg/);
+  return Number(match?.[1] ?? 0);
+}
+
 export default function CharacterPage() {
   const router = useRouter();
-  const { characters } = useCharacterContext();
+  const { characters, loading, failed } = useCharacters();
   const { currentYear, setCurrentYear } = useYearContext();
 
-  const [sortedCharacters, setSortedCharacters] = useState<Character[]>([]);
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
   const [searchTerm, setSearchTerm] = useState<string>("");
-  const [sortKey, setSortKey] = useState<SortKey | "birth">("birth");
+  const [sortKey, setSortKey] = useState<SortKey>("birth");
   const [selectedSeries, setSelectedSeries] = useState<string>("전체");
 
   // 시리즈 목록 생성
@@ -62,67 +73,22 @@ export default function CharacterPage() {
   }, [characters]);
     
 
-  useEffect(() => {
-    sortCharacters(characters, sortKey, sortOrder);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  const sortedCharacters = useMemo(() => {
+    const keyed = characters.map(character => ({ character, value: sortValue(character, sortKey) }));
+    keyed.sort((a, b) => {
+      if (a.value === null) return b.value === null ? 0 : 1;
+      if (b.value === null) return -1;
+      const comparison = typeof a.value === "number" && typeof b.value === "number"
+        ? a.value - b.value : String(a.value).localeCompare(String(b.value));
+      return sortOrder === "asc" ? comparison : -comparison;
+    });
+    return keyed.map(entry => entry.character);
   }, [characters, sortKey, sortOrder]);
 
-  const extractBodyValues = (body: string) => {
-    if (!body) return { height: 0, weight: 0, chest: null }; // 기본값을 null로 설정
-  
-    const heightMatch = body.match(/(\d+)\s?cm/);
-    const weightMatch = body.match(/(\d+)\s?kg/);
-    const chestMatch = body.match(/\b([A-Z])\b/); // 대문자 한 글자 추출
-  
-    return {
-      height: heightMatch ? parseInt(heightMatch[1], 10) : 0,
-      weight: weightMatch ? parseInt(weightMatch[1], 10) : 0,
-      chest: chestMatch ? chestMatch[1] : null, // 가슴 값이 없으면 null 반환
-    };
-  };
-  
-  const sortCharacters = (data: Character[], key: SortKey, order: "asc" | "desc") => {
-    const sortedData = [...data].sort((a, b) => {
-      const aValues = extractBodyValues(a.body);
-      const bValues = extractBodyValues(b.body);
-  
-      const aValue: number | string | null = key === "birth" ? parseInt(a.birth || "", 10) : aValues[key];
-      const bValue: number | string | null = key === "birth" ? parseInt(b.birth || "", 10) : bValues[key];
-  
-      // 🔹 가슴 크기 정렬 (빈 값은 맨 뒤로)
-      if (key === "chest") {
-        const aStr = aValue ? String(aValue) : ""; 
-        const bStr = bValue ? String(bValue) : "";
-  
-        if (!aStr) return 1; // a가 빈 값이면 b보다 뒤로 이동
-        if (!bStr) return -1; // b가 빈 값이면 a보다 앞으로 이동
-  
-        return order === "desc" ? bStr.localeCompare(aStr) : aStr.localeCompare(bStr);
-      }
-  
-      // 🔹 출생 연도 정렬 (숫자가 아닌 값은 항상 최하단으로)
-      if (key === "birth") {
-        const aIsInvalid = isNaN(aValue as number) || a.birth === "";
-        const bIsInvalid = isNaN(bValue as number) || b.birth === "";
-  
-        if (aIsInvalid && !bIsInvalid) return 1; // a가 빈 값이면 b보다 뒤로 이동
-        if (!aIsInvalid && bIsInvalid) return -1; // b가 빈 값이면 a보다 앞으로 이동
-        if (aIsInvalid && bIsInvalid) return 0; // 둘 다 빈 값이면 순서 유지
-      }
-  
-      return order === "desc"
-        ? (bValue as number) - (aValue as number)
-        : (aValue as number) - (bValue as number);
-    });
-  
-    setSortedCharacters(sortedData);
-  };
-  
   const toggleSortOrder = (key: SortKey) => {
     const newOrder = sortKey === key && sortOrder === "desc" ? "asc" : "desc";
     setSortKey(key);
     setSortOrder(newOrder);
-    sortCharacters(characters, key, newOrder);
   };
   
 
@@ -154,15 +120,7 @@ export default function CharacterPage() {
     router.push("/board/character/add");
   };
 
-  // 하이라이트 적용 함수
-  const highlightText = (text: string, query: string) => {
-    if (!query || !text.toLowerCase().includes(query)) return text;
-
-    const parts = text.split(new RegExp(`(${query})`, "gi"));
-    return parts.map((part, index) =>
-      part.toLowerCase() === query ? <span key={index} className="text-gold font-bold">{part}</span> : part
-    );
-  };
+  const highlightText = useMemo(() => makeHighlighter(searchTerm, "text-gold font-bold"), [searchTerm]);
 
   // 검색 & 시리즈 필터링
   const filteredCharacters = sortedCharacters.filter((char) => {
@@ -182,7 +140,8 @@ export default function CharacterPage() {
 
   return (
     <div className="my-10 md:my-12 p-6">
-      {!characters.length && <LoadingModal />}
+      {loading && <LoadingModal />}
+      {failed && <p role="alert">캐릭터 목록을 불러오지 못했습니다.</p>}
 
       {/* 정렬 & 연도 & 검색 UI */}
       <div className="flex flex-col md:flex-row md:w-[90%] max-w-[1920px] mx-auto justify-between items-center gap-4 mb-4 text-sm">
@@ -281,7 +240,7 @@ export default function CharacterPage() {
                   <td key={col.key} className={`border px-4 py-3 ${col.mobile ? "" : "hidden md:table-cell"}`}>
                     {"value" in col
                       ? col.value(char, currentYear ? parseInt(currentYear, 10) : NaN)
-                      : highlightText(char[col.key as keyof Character] || "-", searchTerm)}
+                      : highlightText(char[col.key as keyof Character] || "-")}
                   </td>
                 ))}
               </tr>

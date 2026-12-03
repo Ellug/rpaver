@@ -11,6 +11,7 @@ type ImageModalProps = {
 
 export default function ImageModal({ imageUrl, onClose, onPrev, onNext }: ImageModalProps) {
   useEffect(() => {
+    const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -21,7 +22,7 @@ export default function ImageModal({ imageUrl, onClose, onPrev, onNext }: ImageM
 
     window.addEventListener("keydown", handleKeyDown);
     return () => {
-      document.body.style.overflow = "auto";
+      document.body.style.overflow = previous;
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, [onClose, onPrev, onNext]);

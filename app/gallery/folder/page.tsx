@@ -4,63 +4,83 @@ import React, { useState, useEffect } from "react";
 import { storage } from "@/libs/firebaseConfig";
 import { ref, listAll, getDownloadURL, deleteObject, uploadBytes } from "firebase/storage";
 import LoadingModal from "@/components/LoadingModal";
+import { useAuth } from "@/contexts/AuthContext";
+import { postAuthenticatedJson } from "@/utils/authenticatedApi";
+
+const joinPath = (path: string, name: string) => path ? `${path}/${name}` : name;
+const parentPath = (path: string) => path.split("/").slice(0, -1).join("/");
+const isSharedPath = (path: string) => ["imgStock", "charactersIMG"].includes(path.split("/")[0]);
 
 export default function FileManager() {
-  const [currentPath, setCurrentPath] = useState<string>("/");
+  const { userData } = useAuth();
+  const [currentPath, setCurrentPath] = useState<string>("");
   const [files, setFiles] = useState<{ name: string; url?: string; isFolder: boolean }[]>([]);
   const [newFolderName, setNewFolderName] = useState<string>("");
   const [selectedFiles, setSelectedFiles] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
+  const [listingFiles, setListingFiles] = useState(true);
+  const [listingDestination, setListingDestination] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [listFailed, setListFailed] = useState(false);
+  const [destinationFailed, setDestinationFailed] = useState(false);
 
   // ▼ 추가된 상태: 목적지 폴더 선택을 위한 상태들
   const [showDestinationPicker, setShowDestinationPicker] = useState<boolean>(false);
-  const [destinationPath, setDestinationPath] = useState<string>("/");
+  const [destinationPath, setDestinationPath] = useState<string>("");
   const [destinationFolders, setDestinationFolders] = useState<{ name: string; isFolder: boolean }[]>([]);
 
   // =====================
   //  메인 파일/폴더 로딩
   // =====================
-  const fetchFiles = async () => {
-    setIsLoading(true);
-    try {
-      const storageRef = ref(storage, currentPath);
-      const result = await listAll(storageRef);
-
-      // 파일 정보 로딩
-      const newFiles = await Promise.all(
-        result.items.map(async (item) => {
-          const url = await getDownloadURL(item);
-          return { name: item.name, url, isFolder: false };
-        })
-      );
-
-      // 폴더 정보
-      const newFolders = result.prefixes.map((folder) => ({
-        name: folder.name,
-        isFolder: true,
-      }));
-
-      setFiles([...newFolders, ...newFiles]);
-    } catch (error) {
-      console.error("🔥 파일 목록 불러오기 오류:", error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   useEffect(() => {
+    let active = true;
+    setListingFiles(true);
+    setListFailed(false);
+    setFiles([]);
+    const fetchFiles = async () => {
+      try {
+        const storageRef = ref(storage, currentPath);
+        const result = await listAll(storageRef);
+        if (!active) return;
+
+        // 파일 정보 로딩
+        const newFiles = await Promise.all(
+          result.items.map(async (item) => {
+            const url = await getDownloadURL(item);
+            return { name: item.name, url, isFolder: false };
+          })
+        );
+
+        // 폴더 정보
+        const newFolders = result.prefixes.map((folder) => ({
+          name: folder.name,
+          isFolder: true,
+        }));
+
+        if (active) setFiles([...newFolders, ...newFiles]);
+      } catch (error) {
+        console.error("🔥 파일 목록 불러오기 오류:", error);
+        if (active) setListFailed(true);
+      } finally {
+        if (active) setListingFiles(false);
+      }
+    };
     fetchFiles();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentPath]);
+    return () => { active = false; };
+  }, [currentPath, revision]);
+
+  const refreshFiles = () => setRevision(previous => previous + 1);
+  const navigateTo = (path: string) => {
+    setSelectedFiles([]);
+    setShowDestinationPicker(false);
+    setCurrentPath(path);
+  };
 
   // =====================
   //   뒤로가기 기능
   // =====================
   const handleBack = () => {
-    const parts = currentPath.split("/").filter(Boolean);
-    if (parts.length > 0) {
-      setCurrentPath("/" + parts.slice(0, -1).join("/"));
-    }
+    navigateTo(parentPath(currentPath));
   };
 
   // =====================
@@ -70,12 +90,12 @@ export default function FileManager() {
     if (!newFolderName.trim()) return alert("폴더명을 입력하세요.");
     setIsLoading(true);
     try {
-      const folderRef = ref(storage, `${currentPath}/${newFolderName}/dummy.txt`);
+      const folderRef = ref(storage, joinPath(currentPath, `${newFolderName}/dummy.txt`));
       const dummyBlob = new Blob([""], { type: "text/plain" });
       await uploadBytes(folderRef, dummyBlob);
       alert("폴더가 생성되었습니다.");
       setNewFolderName("");
-      fetchFiles();
+      refreshFiles();
     } catch (error) {
       console.error("🔥 폴더 생성 오류:", error);
     } finally {
@@ -87,17 +107,22 @@ export default function FileManager() {
     if (!window.confirm(`"${folderName}" 폴더를 삭제하시겠습니까? (내부 파일 포함)`)) return;
     setIsLoading(true);
     try {
-      const folderRef = ref(storage, `${currentPath}/${folderName}`);
+      const folderRef = ref(storage, joinPath(currentPath, folderName));
       const folderContents = await listAll(folderRef);
+      if (folderContents.prefixes.length) {
+        alert("하위 폴더를 먼저 삭제해주세요.");
+        return;
+      }
 
       for (const file of folderContents.items) {
         await deleteObject(file);
       }
       alert("폴더가 삭제되었습니다.");
-      fetchFiles();
     } catch (error) {
       console.error("🔥 폴더 삭제 오류:", error);
+      alert("폴더 삭제에 실패했습니다.");
     } finally {
+      refreshFiles();
       setIsLoading(false);
     }
   };
@@ -109,10 +134,11 @@ export default function FileManager() {
     if (!window.confirm(`"${fileName}" 파일을 삭제하시겠습니까?`)) return;
     setIsLoading(true);
     try {
-      const fileRef = ref(storage, `${currentPath}/${fileName}`);
+      const fileRef = ref(storage, joinPath(currentPath, fileName));
       await deleteObject(fileRef);
       alert("파일이 삭제되었습니다.");
-      fetchFiles();
+      setSelectedFiles(previous => previous.filter(name => name !== fileName));
+      refreshFiles();
     } catch (error) {
       console.error("🔥 파일 삭제 오류:", error);
     } finally {
@@ -126,18 +152,13 @@ export default function FileManager() {
     setIsLoading(true);
 
     try {
-      await Promise.all(
-        files.map(async (file) => {
-          const filePath = `${currentPath}/${file.name}`;
-          const fileRef = ref(storage, filePath);
-          await uploadBytes(fileRef, file);
-        })
-      );
-      alert("파일 업로드 성공!");
-      fetchFiles();
-    } catch (error) {
-      console.error("🔥 파일 업로드 오류:", error);
+      const results = await Promise.allSettled(files.map(file =>
+        uploadBytes(ref(storage, joinPath(currentPath, file.name)), file)
+      ));
+      const failed = results.filter(result => result.status === "rejected").length;
+      alert(failed ? `${files.length}개 중 ${failed}개 업로드에 실패했습니다.` : "파일 업로드 성공!");
     } finally {
+      refreshFiles();
       event.target.value = ""; // 업로드 완료 후 input 초기화
       setIsLoading(false);
     }
@@ -153,33 +174,29 @@ export default function FileManager() {
   };
 
   const handleMoveFiles = async (destPath: string) => {
-    if (selectedFiles.length === 0) return;
+    if (selectedFiles.length === 0 || currentPath === destPath) return;
     if (!window.confirm(`"${selectedFiles.join(", ")}"을(를) "${destPath}" 폴더로 이동하시겠습니까?`)) return;
 
     setIsLoading(true);
     try {
-      const response = await fetch("/api/moveFile", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          files: selectedFiles.map((file) => ({
-            oldPath: `${currentPath}/${file}`,
-            newPath: `${destPath}/${file}`, // 목적지: destPath
-          })),
-        }),
+      const response = await postAuthenticatedJson("/api/moveFile", {
+        files: selectedFiles.map(file => ({
+          oldPath: joinPath(currentPath, file),
+          newPath: joinPath(destPath, file),
+        })),
       });
 
       const result = await response.json();
-      if (!result.success) {
+      if (!response.ok || !result.success) {
         throw new Error(result.error || "파일 이동 실패");
       }
 
       alert("파일 이동 성공!");
-      // 이동 후 원본 화면 새로고침
-      fetchFiles();
     } catch (error) {
       console.error("🔥 파일 이동 오류:", error);
+      alert(error instanceof Error ? error.message : "파일 이동 실패");
     } finally {
+      refreshFiles();
       // 선택 초기화 & 목적지 선택 UI 닫기
       setSelectedFiles([]);
       setShowDestinationPicker(false);
@@ -195,68 +212,64 @@ export default function FileManager() {
   // =====================
   //  목적지 폴더 탐색
   // =====================
-  const fetchDestinationFolders = async (path: string) => {
-    setIsLoading(true);
-    try {
-      const destinationRef = ref(storage, path);
-      const result = await listAll(destinationRef);
+  useEffect(() => {
+    if (!showDestinationPicker) return;
+    let active = true;
+    setListingDestination(true);
+    setDestinationFolders([]);
+    setDestinationFailed(false);
+    const fetchDestinationFolders = async () => {
+      try {
+        const destinationRef = ref(storage, destinationPath);
+        const result = await listAll(destinationRef);
 
-      // 폴더만 표시 (파일은 목적지 선택과 직접 관련 없으므로 생략 가능)
-      const folders = result.prefixes.map((folder) => ({
-        name: folder.name,
-        isFolder: true,
-      }));
-      setDestinationFolders(folders);
-    } catch (error) {
-      console.error("🔥 목적지 폴더 목록 불러오기 오류:", error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+        // 폴더만 표시 (파일은 목적지 선택과 직접 관련 없으므로 생략 가능)
+        const folders = result.prefixes.map((folder) => ({
+          name: folder.name,
+          isFolder: true,
+        }));
+        if (active) setDestinationFolders(folders);
+      } catch (error) {
+        console.error("🔥 목적지 폴더 목록 불러오기 오류:", error);
+        if (active) setDestinationFailed(true);
+      } finally {
+        if (active) setListingDestination(false);
+      }
+    };
+    fetchDestinationFolders();
+    return () => { active = false; };
+  }, [destinationPath, showDestinationPicker]);
 
   // 목적지 선택 UI 열기
   const handleOpenDestinationPicker = () => {
     if (selectedFiles.length === 0) return;
-    setDestinationPath("/"); // 초기값은 루트로
+    setDestinationPath("");
     setShowDestinationPicker(true);
-    fetchDestinationFolders("/"); // 루트 폴더 목록 로딩
   };
 
   // 목적지 폴더 진입
   const handleDestinationClick = (folderName: string) => {
-    const newPath = destinationPath === "/" ? `/${folderName}` : `${destinationPath}/${folderName}`;
-    setDestinationPath(newPath);
+    setDestinationPath(joinPath(destinationPath, folderName));
   };
 
   // 목적지 뒤로가기
   const handleDestinationBack = () => {
-    const parts = destinationPath.split("/").filter(Boolean);
-    if (parts.length > 0) {
-      const newPath = "/" + parts.slice(0, -1).join("/");
-      setDestinationPath(newPath || "/");
-    }
+    setDestinationPath(parentPath(destinationPath));
   };
-
-  // 목적지 경로 바뀔 때마다 폴더 목록 갱신
-  useEffect(() => {
-    if (showDestinationPicker) {
-      fetchDestinationFolders(destinationPath);
-    }
-  }, [destinationPath, showDestinationPicker]);
 
   // =====================
   //        렌더링
   // =====================
   return (
     <div className="p-6 bg-gray-900 text-white rounded-lg shadow-lg max-w-6xl mx-auto">
-      {isLoading && <LoadingModal />}
+      {(isLoading || listingFiles || (showDestinationPicker && listingDestination)) && <LoadingModal />}
 
       <h1 className="text-2xl font-bold mb-4">📁 파일 관리자</h1>
 
       {/* 현재 경로 네비게이션 */}
       <div className="mb-4 flex justify-between items-center">
-        <p className="text-sm text-gray-400">현재 경로: {currentPath}</p>
-        {currentPath !== "/" && (
+        <p className="text-sm text-gray-400">현재 경로: /{currentPath}</p>
+        {currentPath && (
           <button className="text-blue-400 hover:underline" onClick={handleBack}>
             ⬅️ 뒤로 가기
           </button>
@@ -264,6 +277,7 @@ export default function FileManager() {
       </div>
 
       {/* 파일/폴더 목록 */}
+      {listFailed && <button onClick={refreshFiles}>파일 목록을 불러오지 못했습니다. 다시 시도</button>}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6 border border-gray-700 rounded-lg p-4">
         {files.map((file) => {
           if (file.isFolder) {
@@ -273,7 +287,7 @@ export default function FileManager() {
                 <div className="flex flex-col items-start">
                   <button
                     className="text-blue-400 hover:underline mb-2"
-                    onClick={() => setCurrentPath(`${currentPath}/${file.name}`)}
+                    onClick={() => navigateTo(joinPath(currentPath, file.name))}
                   >
                     📂 {file.name}
                   </button>
@@ -293,7 +307,7 @@ export default function FileManager() {
               return (
                 <div key={file.name} className="flex flex-col items-center">
                   <div
-                    onClick={() => toggleFileSelection(file.name)}
+                    onClick={() => { if (userData?.admin || isSharedPath(currentPath)) toggleFileSelection(file.name); }}
                     className={`cursor-pointer border rounded-md ${
                       isSelected ? "border-4 border-blue-400" : "border-gray-600"
                     }`}
@@ -301,6 +315,8 @@ export default function FileManager() {
                     <img
                       src={file.url}
                       alt={file.name}
+                      loading="lazy"
+                      decoding="async"
                       className="object-contain w-full h-32 md:h-48"
                     />
                   </div>
@@ -354,8 +370,8 @@ export default function FileManager() {
           <h2 className="text-lg font-semibold mb-2">📦 이동할 폴더 선택</h2>
           {/* 목적지 경로 */}
           <div className="flex items-center justify-between mb-4">
-            <p className="text-sm text-gray-300">목적지: {destinationPath}</p>
-            {destinationPath !== "/" && (
+            <p className="text-sm text-gray-300">목적지: /{destinationPath}</p>
+            {destinationPath && (
               <button
                 className="text-blue-400 hover:underline"
                 onClick={handleDestinationBack}
@@ -367,7 +383,8 @@ export default function FileManager() {
 
           {/* 목적지 폴더 목록 */}
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-            {destinationFolders.map((folder) => (
+            {destinationFailed && <p>목적지 폴더를 불러오지 못했습니다.</p>}
+            {destinationFolders.filter(folder => userData?.admin || isSharedPath(joinPath(destinationPath, folder.name))).map((folder) => (
               <button
                 key={folder.name}
                 className="p-2 bg-gray-800 hover:bg-gray-700 rounded-md text-white text-left"
@@ -381,7 +398,8 @@ export default function FileManager() {
           {/* 이동 & 취소 버튼 */}
           <div className="mt-4 flex gap-2">
             <button
-              className="px-4 py-2 bg-green-600 rounded-md"
+              disabled={destinationFailed || currentPath === destinationPath || (!userData?.admin && !isSharedPath(destinationPath))}
+              className="px-4 py-2 bg-green-600 rounded-md disabled:opacity-50"
               onClick={() => handleMoveFiles(destinationPath)}
             >
               여기로 이동하기

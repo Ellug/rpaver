@@ -3,9 +3,8 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { db } from "@/libs/firebaseConfig";
-import { doc, getDoc, deleteDoc } from "firebase/firestore";
+import { doc, getDoc, writeBatch } from "firebase/firestore";
 import LoadingModal from "@/components/LoadingModal";
-// @ts-expect-error: TypeScript가 Slider 모듈을 인식하지 못함
 import Slider from "react-slick";
 import "slick-carousel/slick/slick.css";
 import "slick-carousel/slick/slick-theme.css";
@@ -14,7 +13,6 @@ import { fetchImagesFromStorage } from "@/utils/Storage";
 import FormatText from "@/utils/FormatText";
 import { useYearContext } from "@/contexts/YearContext";
 import { useImageNavigator } from "@/utils/useImageNavigator";
-import { useImageRenderQueue } from "@/utils/useImageRenderQueue";
 
 export default function CharacterDetailPage() {
   const router = useRouter();
@@ -31,44 +29,51 @@ export default function CharacterDetailPage() {
   const [imageUrls, setImageUrls] = useState<string[]>([]);
 
   const { selectedItem, open, close, next, prev } = useImageNavigator<string>([imageUrls]);
-  const { renderedIndexes, handleImageLoad, handleImageError } = useImageRenderQueue(imageUrls.length);
-
-  const [showToast, setShowToast] = useState(false);
-
-  const showImageToast = () => {
-    setShowToast(true);
-    setTimeout(() => setShowToast(false), 3000); // 3초 후 자동 숨김
-  };
+  const [imageError, setImageError] = useState(false);
+  const [imagesLoading, setImagesLoading] = useState(false);
 
   useEffect(() => {
     if (!decodedId) return;
 
+    let active = true;
+    setCharacter(null);
+    setImageUrls([]);
+    setImageError(false);
+    setImagesLoading(false);
     const fetchCharacter = async () => {
       setLoading(true);
       try {
         const docRef = doc(db, "character_detail", decodedId);
         const docSnap = await getDoc(docRef);
 
+        if (!active) return;
         if (docSnap.exists()) {
           const charData = docSnap.data() as CharacterDetail;
           setCharacter(charData);
+          setLoading(false);
+          setImagesLoading(true);
           
           // Storage에서 이미지 불러오기
           const folderName = charData.family ? `${charData.name} ${charData.family}` : charData.name;
           const urls = await fetchImagesFromStorage(`charactersIMG/${folderName}/`);
           
-          setImageUrls(urls);
+          if (active) setImageUrls(urls);
         } else {
           console.error("🔥 해당 캐릭터를 찾을 수 없습니다.");
         }
       } catch (error) {
-        console.error("🔥 Firestore에서 데이터 가져오기 실패:", error);
+        if (active) setImageError(true);
+        console.error("캐릭터 정보를 불러오지 못했습니다.", error);
       } finally {
-        setLoading(false);
+        if (active) {
+          setLoading(false);
+          setImagesLoading(false);
+        }
       }
     };
 
     fetchCharacter();
+    return () => { active = false; };
   }, [decodedId]);
 
   if (loading) return <LoadingModal />;
@@ -81,8 +86,10 @@ export default function CharacterDetailPage() {
 
     try {
       // Firestore에서 캐릭터 문서 삭제
-      await deleteDoc(doc(db, "character", decodedId));
-      await deleteDoc(doc(db, "character_detail", decodedId));
+      const batch = writeBatch(db);
+      batch.delete(doc(db, "character", decodedId));
+      batch.delete(doc(db, "character_detail", decodedId));
+      await batch.commit();
 
       alert("캐릭터가 삭제되었습니다.");
       router.push("/board/character"); // 캐릭터 목록으로 이동
@@ -99,42 +106,19 @@ export default function CharacterDetailPage() {
     router.push(`/board/character/edit/${encodeURIComponent(decodedId)}`);
   };
 
-  // 이미지 클릭시 실행 - 렌더 완료 전에 모달 open 방지
-  const handleImageClick = (index: number) => {
-    if (renderedIndexes.size === imageUrls.length) {
-      open(0, index);
-    } else {
-      showImageToast();
-    }
-  };
-
-
   return (
     <div className="max-w-6xl mx-auto my-10 p-4 md:py-4 md:px-12 bg-gray-900 text-white rounded-lg shadow-lg relative overflow-hidden">
-      {/* 이미지 렌더링 프로그레스 바 */}
-      <div className="w-full mx-auto mb-6">
-        <div className="w-full bg-gray-700 rounded-full h-1">
-          <div
-            className="bg-green-400 h-1 rounded-full transition-all duration-300"
-            style={{
-              width: `${(renderedIndexes.size / imageUrls.length) * 100}%`,
-            }}
-          />
-        </div>
-      </div>
+      {imagesLoading && <p role="status" className="text-gray-400">이미지를 불러오는 중입니다.</p>}
+      {imageError && <p role="alert" className="text-gray-400">이미지를 불러오지 못했습니다.</p>}
 
       {/* 캐릭터 이미지 슬라이더 */}
       {imageUrls.length > 0 && (
         <div className="relative flex justify-center">
-          {showToast && (
-            <div className="absolute top-4 left-1/2 transform -translate-x-1/2 bg-black bg-opacity-70 text-red-400 text-sm px-4 py-2 rounded shadow-lg z-50">
-              이미지가 아직 모두 로딩되지 않았습니다.
-            </div>
-          )}
           <div className="w-full max-w-5xl">
             <Slider
+              lazyLoad="ondemand"
               dots={true}
-              infinite
+              infinite={imageUrls.length > 1}
               speed={100}
               slidesToShow={1}
               slidesToScroll={1}
@@ -155,19 +139,12 @@ export default function CharacterDetailPage() {
                     <span className="text-green-300">{index + 1}</span> / {imageUrls.length}
                   </div>
 
-                  {renderedIndexes.has(index) ? (
-                    <img
-                      key={`img-${index}`}
-                      src={img}
-                      alt={`Slide ${index}`}
-                      className="rounded-lg w-full max-h-[712px] object-contain cursor-pointer hover:scale-105 transition-transform"
-                      onClick={() => handleImageClick(index)}
-                      onLoad={() => handleImageLoad(index)}
-                      onError={() => handleImageError()}
-                    />
-                  ) : (
-                    <div className="w-full md:h-[512px] h-[400px] bg-gray-900 animate-pulse rounded-lg" />
-                  )}
+                  <img
+                    src={img}
+                    alt={`${character.name} 이미지 ${index + 1}`}
+                    className="rounded-lg w-full max-h-[712px] object-contain cursor-pointer hover:scale-105 transition-transform"
+                    onClick={() => open(0, index)}
+                  />
                 </div>
               ))}
             </Slider>

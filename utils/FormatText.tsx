@@ -2,7 +2,7 @@
 
 import React from "react";
 import Link from "next/link";
-import { useCharacterContext } from "@/contexts/CharacterContext";
+import { useCharacters } from "@/utils/useCharacters";
 
 interface FormatTextProps {
   text: string;
@@ -52,11 +52,10 @@ const symbolRules: { regex: RegExp; replacement: string }[] = [
   { regex: />=/g, replacement: "≥" },
 ];
 
-const FormatText: React.FC<FormatTextProps> = ({ text }) => {
-  const { characters } = useCharacterContext();
+const splitRegex = new RegExp(`(${formatRules.map(rule => rule.regex.source).join("|")})`, "g");
 
-  // 🔥 split 정규식 자동 생성
-  const splitRegex = new RegExp(`(${formatRules.map(rule => rule.regex.source).join("|")})`, "g");
+const FormatText: React.FC<FormatTextProps> = ({ text }) => {
+  const { idsByName } = useCharacters(text.includes("@@{"));
 
   return (
     <div className="whitespace-pre-wrap">
@@ -81,12 +80,10 @@ const FormatText: React.FC<FormatTextProps> = ({ text }) => {
 
                 // 캐릭터 링크 처리 (ID 찾기)
                 if (rule.isLink) {
-                  const foundCharacter = characters.find((char) =>
-                    char.family ? `${char.name} ${char.family}` === content : char.name === content
-                  );
+                  const characterId = idsByName.get(content);
 
-                  return foundCharacter ? (
-                    <Link key={i} href={`/board/character/detail/${foundCharacter.id}`} className={rule.className}>
+                  return characterId ? (
+                    <Link key={i} href={`/board/character/detail/${encodeURIComponent(characterId)}`} className={rule.className}>
                       {content}
                     </Link>
                   ) : (

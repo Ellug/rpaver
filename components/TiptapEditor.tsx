@@ -1,18 +1,13 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import Bold from "@tiptap/extension-bold";
-import Italic from "@tiptap/extension-italic";
-import Strike from "@tiptap/extension-strike";
 import Image from "@tiptap/extension-image";
 import Link from "@tiptap/extension-link";
 import TextAlign from "@tiptap/extension-text-align";
 import TextStyle from "@tiptap/extension-text-style";
 import Color from "@tiptap/extension-color";
-import HorizontalRule from "@tiptap/extension-horizontal-rule";
-import Heading from "@tiptap/extension-heading";
 import { FontSize } from "@/FontSize";
 
 import {
@@ -38,6 +33,19 @@ const ResizableImage = Image.extend({
   },
 });
 
+const extensions = [
+  StarterKit.configure({ heading: { levels: [1, 2, 3] } }),
+  TextStyle,
+  Color,
+  FontSize,
+  ResizableImage,
+  Link.configure({
+    openOnClick: true,
+    autolink: true,
+  }),
+  TextAlign.configure({ types: ["heading", "paragraph"] }),
+];
+
 interface TiptapEditorProps {
   content: string;
   onChange: (html: string) => void;
@@ -49,34 +57,22 @@ export default function TiptapEditor({ content, onChange, onImageUpload }: Tipta
   const [fontSize, setFontSize] = useState("16px");
   const [color, setColor] = useState("#ffffff");
 
+  const lastContent = useRef(content);
   const editor = useEditor({
-    extensions: [
-      StarterKit,
-      Bold,
-      Italic,
-      Strike,
-      Heading.configure({ levels: [1, 2, 3] }),
-      TextStyle,
-      Color,
-      FontSize,
-      ResizableImage,
-      Link.configure({
-        openOnClick: true,
-        autolink: true,
-      }),
-      HorizontalRule,
-      TextAlign.configure({ types: ["heading", "paragraph"] }),
-    ],
+    immediatelyRender: false,
+    extensions,
     content,
     onUpdate({ editor }) {
-      onChange(editor.getHTML());
+      lastContent.current = editor.getHTML();
+      onChange(lastContent.current);
     },
   });
 
   // **외부 `content`가 변경될 때 에디터 반영**
   useEffect(() => {
-    if (editor && content !== editor.getHTML()) {
-      editor.commands.setContent(content, false); // 기존 상태 유지하며 변경
+    if (editor && content !== lastContent.current) {
+      lastContent.current = content;
+      editor.commands.setContent(content, false);
     }
   }, [content, editor]);
 

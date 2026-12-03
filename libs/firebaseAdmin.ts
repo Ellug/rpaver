@@ -1,24 +1,24 @@
-import { initializeApp, cert, getApps, ServiceAccount } from "firebase-admin/app";
-import { getFirestore } from "firebase-admin/firestore";
+import { applicationDefault, cert, getApp, getApps, initializeApp } from "firebase-admin/app";
 import { getStorage } from "firebase-admin/storage";
-import { serviceAccount } from "@/libs/serviceAccount";
-import { getFunctions } from "firebase-admin/functions";
 
-// 🔥 Firebase Admin 초기화 로직 (중복 방지)
-const firebaseConfig = {
-  credential: cert(serviceAccount as ServiceAccount),
-  storageBucket: "rp-encyclopedia.appspot.com",
-};
+export function getAdminApp() {
+  if (getApps().length) return getApp();
 
-if (!getApps().length) {
-  initializeApp(firebaseConfig);
-  console.log("✅ Firebase Admin Initialized");
-} else {
-  console.log("🔥 Firebase Admin already initialized.");
+  const privateKey = process.env.FIREBASE_PRIVATE_KEY;
+  const projectId = process.env.FIREBASE_PROJECT_ID ?? process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
+  return initializeApp({
+    credential: privateKey
+      ? cert({
+          projectId,
+          clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
+          privateKey: privateKey.replace(/\\n/g, "\n"),
+        })
+      : applicationDefault(),
+    projectId,
+    storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
+  });
 }
 
-const db = getFirestore();
-const storage = getStorage();
-const functions = getFunctions();
-
-export { db, storage, functions };
+export function getBucket() {
+  return getStorage(getAdminApp()).bucket();
+}

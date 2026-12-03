@@ -13,7 +13,7 @@ const Editor: React.FC<EditorProps> = ({ document }) => {
   return (
     <div className="h-full flex-1 p-2 text-white">
       {document ? (
-        <div className="h-full bg-gray-900 p-4 rounded-md shadow-md">
+        <div key={document.id} className="h-full bg-gray-900 p-4 rounded-md shadow-md">
           <EditorHeader
             documentId={document.id}
             initialTitle={document.title}

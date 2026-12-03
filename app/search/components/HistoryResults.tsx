@@ -1,125 +1,95 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { collection, doc, getDoc, getDocs } from "firebase/firestore";
 import { db } from "@/libs/firebaseConfig";
-import { collection, getDocs, doc, getDoc } from "firebase/firestore";
-import { formatCreatedAt } from "@/utils/FormatKoreaTime"; // Timestamp 변환 함수
+import { formatCreatedAt } from "@/utils/FormatKoreaTime";
 import LoadingModal from "@/components/LoadingModal";
+import { makeHighlighter, searchExcerpt } from "@/utils/searchText";
+import { useSearchData } from "./useSearchData";
 
-export default function HistoryResults({ queryText }: { queryText: string }) {
-  const [results, setResults] = useState<HistoryDocType[]>([]);
-  const [loading, setLoading] = useState(true);
-  const router = useRouter();
-
-  const handleSelect = (id: number, date: string) => {
-    const selectedData = { id, date };
-    sessionStorage.setItem("selectedData", JSON.stringify(selectedData)); // 객체 통째로 저장
-    router.push("/board/history"); // URL은 깔끔하게 유지
-  };
-
-  useEffect(() => {
-    if (!queryText.trim()) return;
-
-    const fetchSearchResults = async () => {
-      setLoading(true);
-
-      try {
-        const historySnapshot = await getDocs(collection(db, "history"));
-
-        // history의 title 필드에서 검색
-        const historyResults = await Promise.all(
-          historySnapshot.docs.map(async (docSnapshot) => {
-            const data = docSnapshot.data();
-            const title = data.title?.toLowerCase() || "";
-
-            if (title.includes(queryText.toLowerCase())) {
-              // 해당 title이 검색어를 포함하면 content도 조회
-              const contentDocRef = doc(db, "history_content", `content_${docSnapshot.id}`);
-              const contentDocSnap = await getDoc(contentDocRef);
-              const content = contentDocSnap.exists() ? contentDocSnap.data().content : "";
-
-              return {
-                id: Number(docSnapshot.id),
-                title: data.title,
-                date: data.date || "날짜 없음", // 날짜 추가
-                content,
-                updatedAt: formatCreatedAt(data.updatedAt || ""), // updatedAt 변환
-                createdAt: formatCreatedAt(data.createdAt || ""), // createdAt 변환
-              };
-            }
-            return null;
-          })
-        );
-
-        // 필터링하여 유효한 값만 저장
-        setResults(historyResults.filter((item) => item !== null));
-      } catch (error) {
-        console.error("검색 오류:", error);
-      } finally {
-        setLoading(false);
-      }
+async function loadHistory() {
+  const snapshot = await getDocs(collection(db, "history"));
+  return snapshot.docs.map(document => {
+    const data = document.data();
+    return {
+      id: document.id,
+      title: String(data.title ?? ""),
+      date: String(data.date || "날짜 없음"),
+      updatedAt: formatCreatedAt(data.updatedAt),
     };
+  });
+}
 
-    fetchSearchResults();
-  }, [queryText]);
-
-  // 검색어 하이라이트 (title, content)
-  const highlightText = (text: string | undefined): string => {
-    if (!text) return "";
-    const regex = new RegExp(`(${queryText})`, "gi");
-    return text.replace(regex, `<span class="text-yellow-400 font-bold">$1</span>`);
-  };
-
-  // 검색어 주변 텍스트 추출 (본문)
-  const extractContext = (text: string | undefined): string => {
-    if (!text) return "";
-
-    const lowerText = text.toLowerCase();
-    const lowerKeyword = queryText.toLowerCase();
-    const matchIndex = lowerText.indexOf(lowerKeyword);
-
-    if (matchIndex === -1) {
-      return highlightText(text.substring(0, 200) + (text.length > 200 ? "..." : ""));
+function HistoryPreview({ id, query }: { id: string; query: string }) {
+  const paragraph = useRef<HTMLParagraphElement>(null);
+  const [content, setContent] = useState("");
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        const snapshot = await getDoc(doc(db, "history_content", `content_${id}`));
+        if (active) setContent(snapshot.data()?.content ?? "");
+      } catch {
+        if (active) setFailed(true);
+      }
     }
-
-    const start = Math.max(0, matchIndex - 10);
-    const end = Math.min(text.length, matchIndex + lowerKeyword.length + 120);
-
-    return highlightText((start > 0 ? "..." : "") + text.substring(start, end) + (end < text.length ? "..." : ""));
-  };
+    let observer: IntersectionObserver | undefined;
+    if (paragraph.current && typeof IntersectionObserver !== "undefined") {
+      observer = new IntersectionObserver(([entry]) => {
+        if (entry.isIntersecting) {
+          observer?.disconnect();
+          load();
+        }
+      }, { rootMargin: "400px" });
+      observer.observe(paragraph.current);
+    } else {
+      load();
+    }
+    return () => { active = false; observer?.disconnect(); };
+  }, [id, attempt]);
 
   return (
-    <div className="text-white">
-      {loading ? (
-        <LoadingModal />
-      ) : results.length === 0 ? (
-        <p>검색 결과가 없습니다.</p>
-      ) : (
-        <ul>
-          {results.map((item, index) => (
-            <li
-              key={item.id || index}
-              className="p-6 border-t border-gray-500 border-opacity-80 shadow-md 
-                         hover:bg-gray-900 hover:bg-opacity-70 transition cursor-pointer"
-                         onClick={() => handleSelect(item.id, item.date)}
-            >
-              {/* 히스토리 제목 + 날짜 */} 
-              <h3 className="text-2xl font-bold mb-2 flex justify-start gap-8 items-center">
-                <span dangerouslySetInnerHTML={{ __html: highlightText(item.title) }} />
-                <span className="text-gray-300 text-sm">{item.date}</span>
-              </h3>
+    <p ref={paragraph} className="mt-4 text-md leading-relaxed">
+      {failed ? <button onClick={event => {
+        event.stopPropagation();
+        setFailed(false);
+        setAttempt(value => value + 1);
+      }}>본문을 불러오지 못했습니다. 다시 시도</button> : makeHighlighter(query)(searchExcerpt(content, query))}
+    </p>
+  );
+}
 
-              {/* 본문 미리보기 */}
-              <p
-                className="mt-4 text-md leading-relaxed"
-                dangerouslySetInnerHTML={{ __html: extractContext(item.content) }}
-              />
-              <p className="text-xs text-gray-500">마지막 수정 날짜: {item.updatedAt}</p>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
+export default function HistoryResults({ queryText }: { queryText: string }) {
+  const { data, failed, retry } = useSearchData(loadHistory);
+  const router = useRouter();
+  if (failed) return <button onClick={retry}>검색 결과를 불러오지 못했습니다. 다시 시도</button>;
+  if (!data) return <LoadingModal />;
+
+  const query = queryText.toLowerCase();
+  const results = data.filter(item => item.title.toLowerCase().includes(query));
+  const highlight = makeHighlighter(queryText);
+  if (!query.trim() || !results.length) return <p>검색 결과가 없습니다.</p>;
+
+  return (
+    <ul className="text-white">
+      {results.map(item => (
+        <li key={item.id} className="p-6 border-t border-gray-500 border-opacity-80 shadow-md hover:bg-gray-900 hover:bg-opacity-70 transition cursor-pointer"
+          onClick={() => {
+            sessionStorage.setItem("selectedData", JSON.stringify({ id: Number(item.id), date: item.date }));
+            router.push("/board/history");
+          }}>
+          <h3 className="text-2xl font-bold mb-2 flex justify-start gap-8 items-center">
+            <span>{highlight(item.title)}</span>
+            <span className="text-gray-300 text-sm">{item.date}</span>
+          </h3>
+          <HistoryPreview id={item.id} query={queryText} />
+          <p className="text-xs text-gray-500">마지막 수정 날짜: {item.updatedAt}</p>
+        </li>
+      ))}
+    </ul>
   );
 }

@@ -5,7 +5,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useRouter } from "next/navigation";
 
 export default function LoginPage() {
-  const { userData, login } = useAuth();
+  const { userData, login, loading } = useAuth();
   const router = useRouter();
   
   const [email, setEmail] = useState("");
@@ -15,10 +15,11 @@ export default function LoginPage() {
     if (userData) {
       router.replace("/");
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userData])
+  }, [userData, router]);
 
-  const handleLogin = async () => {
+  const handleLogin = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (loading) return;
     if (!email || !password) {
       alert("이메일과 비밀번호를 입력하세요.");
       return;
@@ -26,11 +27,7 @@ export default function LoginPage() {
     await login(email, password);
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") {
-      handleLogin();
-    }
-  };
+  if (loading || userData) return <p role="status" className="p-8 text-center">로딩 중...</p>;
 
   return (
     <div className="flex flex-col items-center justify-center min-h-screen bg-black text-white p-8">
@@ -41,13 +38,13 @@ export default function LoginPage() {
           로그인 정보를 입력하고 인증을 진행하세요.
         </p>
 
-        <div className="w-full flex flex-col gap-4">
+        <form onSubmit={handleLogin} className="w-full flex flex-col gap-4">
           <input
             type="email"
             placeholder="이메일 입력"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            onKeyDown={handleKeyDown}
+            autoComplete="username"
             className="w-full p-3 rounded-md bg-black/20 border border-white/50 text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-white"
           />
           <input
@@ -55,16 +52,17 @@ export default function LoginPage() {
             placeholder="비밀번호 입력"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            onKeyDown={handleKeyDown}
+            autoComplete="current-password"
             className="w-full p-3 rounded-md bg-black/20 border border-white/50 text-white placeholder-white/50 focus:outline-none focus:ring-2 focus:ring-white"
           />
           <button
             className="w-full py-3 mt-6 bg-white border border-white/50 text-black font-semibold rounded-md hover:bg-[#FFD700] hover:text-black transition"
-            onClick={handleLogin}
+            type="submit"
+            disabled={loading}
           >
             로그인
           </button>
-        </div>
+        </form>
       </main>
 
       <footer className="mt-10 text-sm text-white/60">

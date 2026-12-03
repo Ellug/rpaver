@@ -1,8 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { collection, query, orderBy, getDocs, setDoc, doc, serverTimestamp } from "firebase/firestore";
-import { db } from "@/libs/firebaseConfig";
+import React, { useMemo, useState } from "react";
+import { createHistoryDocument } from "../historyStore";
 
 interface SideMenuProps {
   documents: HistoryDocType[];
@@ -10,55 +9,45 @@ interface SideMenuProps {
   selectedCategory: string;
   setSelectedCategory: (category: string) => void;
   selectedId: number | null;
+  ready: boolean;
 }
 
-const SideMenu: React.FC<SideMenuProps> = ({ documents, onSelect, selectedCategory, setSelectedCategory, selectedId }) => {
+const SideMenu: React.FC<SideMenuProps> = ({ documents, onSelect, selectedCategory, setSelectedCategory, selectedId, ready }) => {
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
   const [viewMode, setViewMode] = useState<"date" | "title">("date"); 
   const [innerSortOrder, setInnerSortOrder] = useState<"asc" | "desc">("desc"); 
 
-  const generateNewId = async (): Promise<number> => {
-    const q = query(collection(db, "history"), orderBy("id", "desc"));
-    const snapshot = await getDocs(q);
-    if (!snapshot.empty) {
-      const maxId = snapshot.docs[0].data().id;
-      return maxId + 1;
-    }
-    return 10001;
-  };
+  const [creating, setCreating] = useState(false);
 
   const handleAddDocument = async () => {
-    const newId = await generateNewId();
-
-    await setDoc(doc(db, "history", `${newId}`), {
-      id: newId,
-      date: "새문서",
-      title: "새문서",
-      contentId: `content_${newId}`,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-
-    await setDoc(doc(db, "history_content", `content_${newId}`), {
-      docId: newId,
-      content: "새문서",
-    });
-
-    onSelect(newId); 
-    console.log("새 문서 추가됨:", newId);
+    setCreating(true);
+    try {
+      const maxId = documents.reduce((max, item) => Math.max(max, item.id), 10000);
+      const id = await createHistoryDocument(maxId + 1);
+      setSelectedCategory("새문서");
+      onSelect(id);
+    } catch {
+      alert("새 문서를 만들지 못했습니다. 다시 시도해주세요.");
+    } finally {
+      setCreating(false);
+    }
   };
 
-  const groupedByDate = documents.reduce<{ [key: string]: HistoryDocType[] }>((acc, doc) => {
-    acc[doc.date] = acc[doc.date] ? [...acc[doc.date], doc] : [doc];
-    return acc;
-  }, {});
-
-  const groupedByTitle = documents.reduce<{ [key: string]: HistoryDocType[] }>((acc, doc) => {
-    acc[doc.title] = acc[doc.title] ? [...acc[doc.title], doc] : [doc];
-    return acc;
-  }, {});
-
-  const sortedCategories = Object.keys(viewMode === "date" ? groupedByDate : groupedByTitle).sort((a, b) => {
+  const groups = useMemo(() => {
+    const result = new Map<string, HistoryDocType[]>();
+    for (const item of documents) {
+      const category = item[viewMode];
+      const group = result.get(category);
+      if (group) group.push(item);
+      else result.set(category, [item]);
+    }
+    return result;
+  }, [documents, viewMode]);
+  const sortField = viewMode === "date" ? "title" : "date";
+  const selectedItems = [...(groups.get(selectedCategory) ?? [])].sort((a, b) =>
+    innerSortOrder === "asc" ? a[sortField].localeCompare(b[sortField]) : b[sortField].localeCompare(a[sortField])
+  );
+  const sortedCategories = Array.from(groups.keys()).sort((a, b) => {
     if (a === "새문서") return -1;
     if (b === "새문서") return 1;
     return sortOrder === "asc" ? a.localeCompare(b) : b.localeCompare(a);
@@ -91,6 +80,7 @@ const SideMenu: React.FC<SideMenuProps> = ({ documents, onSelect, selectedCatego
 
             <button
               onClick={handleAddDocument}
+              disabled={creating || !ready}
               className="bg-gray-900 text-white px-2 py-1 rounded hover:bg-gray-800"
             >
               ＋
@@ -126,20 +116,13 @@ const SideMenu: React.FC<SideMenuProps> = ({ documents, onSelect, selectedCatego
 
           {selectedCategory ? (
             <ul>
-              {(viewMode === "date" ? groupedByDate[selectedCategory] : groupedByTitle[selectedCategory])
-                ?.sort((a, b) =>
-                  innerSortOrder === "asc" ? a.title.localeCompare(b.title) : b.title.localeCompare(a.title)
-                )
-                .map((doc) => (
+              {selectedItems.map((doc) => (
                   <li
                     key={doc.id}
                     className={`p-2 cursor-pointer hover:bg-gray-900 rounded text-sm overflow-hidden whitespace-nowrap text-ellipsis ${
                       selectedId === doc.id ? "text-gold" : ""
                     }`}
-                    onClick={() => {
-                      console.log("문서 선택됨:", doc.id, doc.title);
-                      onSelect(doc.id);
-                    }}
+                    onClick={() => onSelect(doc.id)}
                     style={{ maxWidth: "100%" }}
                   >
                     {viewMode === "date" ? doc.title : doc.date}

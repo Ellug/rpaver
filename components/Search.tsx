@@ -3,73 +3,46 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Search as SearchIcon, ChevronDown } from "lucide-react";
+import { searchCategories } from "@/utils/searchCategories";
 
-// 카테고리 리스트
-const categories = [
-  // { name: "전체", value: "all" },
-  // { name: "자유", value: "free" },
-  { name: "캐릭터", value: "character" },
-  { name: "히스토리", value: "history" },
-  { name: "아이템", value: "items" },
-  { name: "갤러리", value: "gallery" },
-];
-
-// ✅ `setHoveredCategory`를 `props`로 추가!
-export default function Search({ setHoveredCategory }: { setHoveredCategory?: (category: string | null) => void }) {
-  const [selectedCategory, setSelectedCategory] = useState(categories[0]);
+export default function Search({ onNavigate }: { onNavigate: () => void }) {
+  const [category, setCategory] = useState<string>(searchCategories[0].value);
   const [searchTerm, setSearchTerm] = useState("");
-  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const router = useRouter();
 
-  const handleSearch = () => {
-    if (!searchTerm.trim()) return;
-    router.push(`/search/${encodeURIComponent(searchTerm)}?category=${encodeURIComponent(selectedCategory.value)}`);
-  };
-
   return (
-    <div
-      className="relative flex items-center border border-gray-300 bg-white rounded-full shadow-md px-4 py-2 text-black w-full md:w-[600px]"
-      onMouseEnter={() => setHoveredCategory?.("검색")}
-      onMouseLeave={() => setHoveredCategory?.(null)}
+    <form
+      role="search"
+      className="relative flex items-center border border-gray-300 bg-white rounded-full shadow-md px-3 py-1 text-black w-full max-w-[600px]"
+      onSubmit={event => {
+        event.preventDefault();
+        if (!searchTerm.trim()) return;
+        router.push(`/search/${encodeURIComponent(searchTerm)}?category=${encodeURIComponent(category)}`);
+        onNavigate();
+      }}
     >
-      {/* 카테고리 선택 드롭다운 */}
       <div className="relative">
-        <button
-          className="flex w-28 items-center gap-2 px-3 py-1 text-gray-700 bg-white rounded-l-full hover:bg-gray-100 focus:outline-none"
-          onClick={() => setIsDropdownOpen(!isDropdownOpen)}
+        <select
+          aria-label="검색 범위"
+          className="appearance-none py-2 pl-2 pr-7 text-gray-700 bg-white rounded-l-full hover:bg-gray-100"
+          value={category}
+          onChange={event => setCategory(event.target.value)}
         >
-          {selectedCategory.name} <ChevronDown className="w-4 h-4" />
-        </button>
-        {isDropdownOpen && (
-          <ul className="absolute left-0 mt-2 w-24 bg-white border border-gray-200 shadow-lg rounded-lg text-sm">
-            {categories.map((cat) => (
-              <li
-                key={cat.value}
-                className="px-3 py-2 cursor-pointer hover:bg-gray-100"
-                onClick={() => {
-                  setSelectedCategory(cat);
-                  setIsDropdownOpen(false);
-                }}
-              >
-                {cat.name}
-              </li>
-            ))}
-          </ul>
-        )}
+          {searchCategories.map(item => <option key={item.value} value={item.value}>{item.name}</option>)}
+        </select>
+        <ChevronDown aria-hidden="true" className="absolute right-2 top-1/2 -translate-y-1/2 w-4 h-4 pointer-events-none" />
       </div>
-
       <input
-        type="text"
-        className="flex-grow px-3 py-1 focus:outline-none"
+        type="search"
+        aria-label="검색어"
         placeholder="검색어를 입력하세요..."
+        className="min-w-0 flex-grow px-2 py-1"
         value={searchTerm}
-        onChange={(e) => setSearchTerm(e.target.value)}
-        onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+        onChange={event => setSearchTerm(event.target.value)}
       />
-
-      <button className="p-2 text-gray-500 hover:text-gray-700" onClick={handleSearch}>
-        <SearchIcon className="w-5 h-5" />
+      <button type="submit" aria-label="검색" className="p-2 text-gray-500 hover:text-gray-700">
+        <SearchIcon aria-hidden="true" className="w-5 h-5" />
       </button>
-    </div>
+    </form>
   );
 }

@@ -1,7 +1,7 @@
-import { storage, db, vertexAI } from "@/libs/firebaseConfig";
-import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
+import app, { storage, db } from "@/libs/firebaseConfig";
+import { ref, uploadString, getDownloadURL } from "firebase/storage";
 import { collection, addDoc, serverTimestamp } from "firebase/firestore";
-import { getImagenModel, ImagenAspectRatio, ImagenSafetyFilterLevel } from "firebase/vertexai";
+import { getVertexAI, getImagenModel, ImagenAspectRatio, ImagenSafetyFilterLevel } from "firebase/vertexai";
 
 /**
  * 이미지 생성 및 저장 함수
@@ -15,7 +15,7 @@ export const generateAndSaveImage = async (prompt: string, uid: string, aspectRa
     if (prompt.length > 500) throw new Error("Prompt too long.");
 
     // 🔥 동적 모델 생성
-    const imagenModel = getImagenModel(vertexAI, {
+    const imagenModel = getImagenModel(getVertexAI(app), {
       model: "imagen-3.0-generate-002",
       generationConfig: {
         numberOfImages: 1,
@@ -38,10 +38,8 @@ export const generateAndSaveImage = async (prompt: string, uid: string, aspectRa
     // 🔥 Firebase Storage에 업로드
     const storagePath = `generator/${uid}/${Date.now()}.png`;
     const storageRef = ref(storage, storagePath);
-    const imageBuffer = Buffer.from(imageBase64, "base64");
-
     try {
-      await uploadBytes(storageRef, imageBuffer, { contentType: "image/png" });
+      await uploadString(storageRef, imageBase64, "base64", { contentType: "image/png" });
     } catch (err: unknown) {
       console.error("🔥 Upload to Firebase Storage failed:", err);
       throw new Error("Failed to upload image to storage.");

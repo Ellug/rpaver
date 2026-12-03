@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { collection, getDocs, Timestamp } from "firebase/firestore";
 import { db } from "@/libs/firebaseConfig";
 import { useRouter } from "next/navigation";
-import { useUserContext } from "@/contexts/UserContext";
+import { useUserProfiles } from "@/utils/useUserProfiles";
 
 // 아이템 타입 정의
 type PageData = {
@@ -16,7 +16,7 @@ type Item = {
   id: string;
   category: string;
   name: string;
-  pages: PageData[];
+  searchText: string;
   created: number;
   updatedAt: number;
   author: string;
@@ -24,9 +24,10 @@ type Item = {
 
 export default function ItemBoard() {
   const router = useRouter();
-  const { users } = useUserContext();
   const [items, setItems] = useState<Item[]>([]);
-  const [filteredItems, setFilteredItems] = useState<Item[]>([]);
+  const authorIds = React.useMemo(() => items.map(item => item.author), [items]);
+  const users = useUserProfiles(authorIds);
+  const [failed, setFailed] = useState(false);
   const [filterCategory, setFilterCategory] = useState<string>("");
   const [searchInput, setSearchInput] = useState<string>("");
   const [searchTerm, setSearchTerm] = useState<string>("");
@@ -34,6 +35,7 @@ export default function ItemBoard() {
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
 
   useEffect(() => {
+    let active = true;
     const fetchItems = async () => {
       const querySnapshot = await getDocs(collection(db, "items"));
 
@@ -44,22 +46,21 @@ export default function ItemBoard() {
           id: doc.id,
           category: data.category || "",
           name: data.name || "",
-          pages: data.pages || [],
+          searchText: [data.name, ...(Array.isArray(data.pages) ? data.pages.map((page: PageData) => page?.detail) : [])].join(" ").toLowerCase(),
           created: data.created instanceof Timestamp ? data.created.toMillis() : 0,
-          updatedAt: data.created instanceof Timestamp ? data.updatedAt.toMillis() : 0,
+          updatedAt: data.updatedAt instanceof Timestamp ? data.updatedAt.toMillis() : data.created?.toMillis?.() ?? 0,
           author: data.author || "unknown",
         };
       });
 
-      setItems(fetchedItems);
-      setFilteredItems(fetchedItems);
+      if (active) setItems(fetchedItems);
     };
 
-    fetchItems();
+    fetchItems().catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
   }, []);
 
-  // 필터 & 정렬 적용
-  useEffect(() => {
+  const filteredItems = React.useMemo(() => {
     let updatedItems = [...items];
   
     // 🔹 카테고리 필터
@@ -71,17 +72,8 @@ export default function ItemBoard() {
     if (searchTerm) {
       const lowerSearch = searchTerm.toLowerCase();
       updatedItems = updatedItems.filter((item) => {
-        const nameMatch = item.name.toLowerCase().includes(lowerSearch);
-  
-        // 작성자 이름 (users context)
         const authorName = users[item.author]?.name?.toLowerCase() || "";
-        const authorMatch = authorName.includes(lowerSearch);
-  
-        // pages 내부 detail 전체 문자열로 합치기
-        const detailsText = item.pages.map((page) => page.detail).join(" ").toLowerCase();
-        const detailMatch = detailsText.includes(lowerSearch);
-  
-        return nameMatch || authorMatch || detailMatch;
+        return item.searchText.includes(lowerSearch) || authorName.includes(lowerSearch);
       });
     }
   
@@ -101,7 +93,7 @@ export default function ItemBoard() {
       }
     });
   
-    setFilteredItems(updatedItems);
+    return updatedItems;
   }, [filterCategory, searchTerm, sortOrder, sortColumn, items, users]);
   
 
@@ -138,6 +130,7 @@ export default function ItemBoard() {
     <div className="p-6 max-w-6xl mx-auto">
       <h1 className="text-2xl font-bold mb-4">사전 게시판</h1>
 
+      {failed && <p role="alert">사전 목록을 불러오지 못했습니다.</p>}
       {/* 필터 & 검색 */}
       <div className="flex flex-col md:flex-row gap-4 justify-between mb-4">
         {/* 🔹 카테고리 필터 */}
@@ -216,7 +209,7 @@ export default function ItemBoard() {
                   <td className="border px-4 py-2 flex items-center gap-2 max-md:hidden">
                     {user ? (
                       <>
-                        <img src={user.picture} alt={user.name} className="w-6 h-6 rounded-full" />
+                        <img src={user.picture || "/default-profile.png"} alt={user.name} className="w-6 h-6 rounded-full" />
                         <span>{user.name}</span>
                       </>
                     ) : (
