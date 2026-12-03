@@ -24,7 +24,7 @@ API는 Firebase ID 토큰을 `Authorization: Bearer <ID token>`으로 받습니�
 | `npm ci` | 잠금 파일에 기록된 의존성 설치 |
 | `npm run dev` | 개발 서버 실행 |
 | `npm run lint` | 프로젝트 전체 ESLint 검사 |
-| `npm test` | 프로덕션 빌드와 API 인증 회귀 검사 5개 실행 |
+| `npm test` | 프로덕션 빌드, API 인증 검사, 앨범 로딩 회귀 검사 실행 |
 | `npm run build` 후 `npm start` | 프로덕션 서버를 로컬에서 실행 |
 
 개발 서버는 기본적으로 [localhost:3000](http://localhost:3000)에서 열립니다. 인증 회귀 검사는 로컬 서버에 로그인 토큰 없이 요청을 보내 5개 API 모두 401을 반환하는지 확인합니다.

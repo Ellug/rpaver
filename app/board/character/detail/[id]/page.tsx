@@ -1,12 +1,13 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { preload } from "react-dom";
 import { useParams, useRouter } from "next/navigation";
 import { db } from "@/libs/firebaseConfig";
 import { doc, getDoc, writeBatch } from "firebase/firestore";
 import LoadingModal from "@/components/LoadingModal";
 import CharacterAlbum from "@/components/CharacterAlbum";
-import { fetchImagesFromStorage } from "@/utils/Storage";
+import { fetchAlbumImageBatches } from "@/utils/Storage";
 import FormatText from "@/utils/FormatText";
 import { useYearContext } from "@/contexts/YearContext";
 
@@ -30,7 +31,8 @@ export default function CharacterDetailPage() {
   useEffect(() => {
     if (!decodedId) return;
 
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     setCharacter(null);
     setImageUrls([]);
     setImageError(false);
@@ -41,7 +43,7 @@ export default function CharacterDetailPage() {
         const docRef = doc(db, "character_detail", decodedId);
         const docSnap = await getDoc(docRef);
 
-        if (!active) return;
+        if (signal.aborted) return;
         if (docSnap.exists()) {
           const charData = docSnap.data() as CharacterDetail;
           setCharacter(charData);
@@ -50,17 +52,24 @@ export default function CharacterDetailPage() {
           
           // Storage에서 이미지 불러오기
           const folderName = charData.family ? `${charData.name} ${charData.family}` : charData.name;
-          const urls = await fetchImagesFromStorage(`charactersIMG/${folderName}/`);
-          
-          if (active) setImageUrls(urls);
+          let first = true;
+          for await (const urls of fetchAlbumImageBatches(`charactersIMG/${folderName}/`, signal)) {
+            if (signal.aborted) return;
+            if (first) {
+              preload(urls[0], { as: "image", fetchPriority: "high" });
+              first = false;
+            }
+            setImageUrls(previous => previous.concat(urls));
+          }
         } else {
           console.error("🔥 해당 캐릭터를 찾을 수 없습니다.");
         }
       } catch (error) {
-        if (active) setImageError(true);
+        if (signal.aborted) return;
+        setImageError(true);
         console.error("캐릭터 정보를 불러오지 못했습니다.", error);
       } finally {
-        if (active) {
+        if (!signal.aborted) {
           setLoading(false);
           setImagesLoading(false);
         }
@@ -68,7 +77,7 @@ export default function CharacterDetailPage() {
     };
 
     fetchCharacter();
-    return () => { active = false; };
+    return () => controller.abort();
   }, [decodedId]);
 
   if (loading) return <LoadingModal />;
@@ -103,11 +112,11 @@ export default function CharacterDetailPage() {
 
   return (
     <div className="max-w-6xl mx-auto my-10 p-4 md:py-4 md:px-12 bg-gray-900 text-white rounded-lg shadow-lg relative overflow-hidden">
-      {imagesLoading && <p role="status" className="text-gray-400">이미지를 불러오는 중입니다.</p>}
-      {imageError && <p role="alert" className="text-gray-400">이미지를 불러오지 못했습니다.</p>}
+      {imagesLoading && !imageUrls.length && <p role="status" className="text-gray-400">첫 사진을 불러오는 중입니다.</p>}
+      {imageError && <p role="alert" className="text-gray-400">{imageUrls.length ? "나머지 사진을 불러오지 못했습니다." : "이미지를 불러오지 못했습니다."}</p>}
 
       {imageUrls.length > 0 && (
-        <CharacterAlbum key={decodedId} images={imageUrls} name={character.name || "캐릭터"} />
+        <CharacterAlbum key={decodedId} images={imageUrls} name={character.name || "캐릭터"} loadingMore={imagesLoading} />
       )}
 
       {/* 캐릭터 이름 및 소속 */}

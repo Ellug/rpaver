@@ -3,10 +3,10 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 
-type Props = { images: string[]; name: string };
+type Props = { images: string[]; name: string; loadingMore?: boolean };
 type Frame = { current: number | null; previous: number | null };
 
-export default function CharacterAlbum({ images, name }: Props) {
+export default function CharacterAlbum({ images, name, loadingMore = false }: Props) {
   const [index, setIndex] = useState(0);
   const [frame, setFrame] = useState<Frame>({ current: null, previous: null });
   const [failed, setFailed] = useState<number | null>(null);
@@ -18,6 +18,7 @@ export default function CharacterAlbum({ images, name }: Props) {
   const drag = useRef<{ x: number; y: number } | null>(null);
   const swiped = useRef(false);
   const count = images.length;
+  const requestedUrl = images[index];
   const retry = retries[index] ?? 0;
 
   // Decode the actual slide element before fading it over the current photo.
@@ -47,7 +48,7 @@ export default function CharacterAlbum({ images, name }: Props) {
       photo.removeEventListener("load", reveal);
       photo.removeEventListener("error", fail);
     };
-  }, [index, images, retry]);
+  }, [index, requestedUrl, retry]);
 
   useEffect(() => {
     if (!expanded) return;
@@ -61,8 +62,13 @@ export default function CharacterAlbum({ images, name }: Props) {
     };
   }, [expanded]);
 
+  function adjacentIndex(current: number, step: number) {
+    if (loadingMore) return Math.max(0, Math.min(count - 1, current + step));
+    return (current + step + count) % count;
+  }
+
   function move(step: number) {
-    if (count > 1) setIndex(current => (current + step + count) % count);
+    if (count > 1) setIndex(current => adjacentIndex(current, step));
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -105,8 +111,12 @@ export default function CharacterAlbum({ images, name }: Props) {
   }
 
   if (!count) return null;
-  const slots = new Set([index, (index + 1) % count, (index + count - 1) % count]);
-  if (frame.current !== null) slots.add(frame.current);
+  const slots = new Set([index]);
+  if (frame.current !== null) {
+    slots.add(frame.current);
+    slots.add(adjacentIndex(index, -1));
+    slots.add(adjacentIndex(index, 1));
+  }
   if (frame.previous !== null) slots.add(frame.previous);
   const control = "absolute z-20 grid h-10 w-10 place-items-center rounded-full bg-black/65 text-white hover:bg-black/90 focus-visible:outline focus-visible:outline-white";
 
@@ -134,7 +144,7 @@ export default function CharacterAlbum({ images, name }: Props) {
                 src={images[slot]} alt={slot === frame.current ? `${name} 사진 ${slot + 1}` : ""}
                 draggable={false} fetchPriority={slot === index ? "high" : "low"}
                 className={`pointer-events-none absolute inset-0 h-full w-full bg-gray-950 object-contain transition-opacity motion-reduce:transition-none ${
-                  slot === frame.current ? "z-10 opacity-100 duration-200" :
+                  slot === frame.current ? `z-10 opacity-100 ${frame.previous === null ? "duration-0" : "duration-200"}` :
                   slot === frame.previous ? "opacity-0 delay-200 duration-0" : "opacity-0"
                 }`}
               />
@@ -143,11 +153,13 @@ export default function CharacterAlbum({ images, name }: Props) {
           {expanded && <button ref={closeButton} type="button" aria-label="앨범 닫기"
             className={`${control} right-3 top-3`} onClick={() => setExpanded(false)}><X /></button>}
           {count > 1 && <>
-            <button type="button" aria-label="이전 사진" onClick={() => move(-1)} className={`${control} left-2 top-1/2 -translate-y-1/2`}><ChevronLeft /></button>
-            <button type="button" aria-label="다음 사진" onClick={() => move(1)} className={`${control} right-2 top-1/2 -translate-y-1/2`}><ChevronRight /></button>
+            <button type="button" aria-label="이전 사진" aria-disabled={loadingMore && index === 0}
+              onClick={() => move(-1)} className={`${control} left-2 top-1/2 -translate-y-1/2 aria-disabled:opacity-40`}><ChevronLeft /></button>
+            <button type="button" aria-label="다음 사진" aria-disabled={loadingMore && index === count - 1}
+              onClick={() => move(1)} className={`${control} right-2 top-1/2 -translate-y-1/2 aria-disabled:opacity-40`}><ChevronRight /></button>
           </>}
           <span aria-live="polite" className="pointer-events-none absolute bottom-3 right-3 z-20 rounded-full bg-black/65 px-3 py-1 text-xs tabular-nums text-white">
-            {(frame.current ?? index) + 1} / {count}
+            {loadingMore ? `${(frame.current ?? index) + 1}번째 사진` : `${(frame.current ?? index) + 1} / ${count}`}
           </span>
           {failed === index ? (
             <button type="button" className="absolute bottom-3 left-3 z-20 rounded bg-black/80 px-3 py-1 text-sm text-white"

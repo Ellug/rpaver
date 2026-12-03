@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "test": "npm run build && node --test tests/api-auth.test.mjs"
+    "test": "npm run build && node --test"
   },
   "dependencies": {
     "@tiptap/extension-color": "^2.11.5",
