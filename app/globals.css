@@ -23,8 +23,8 @@ body {
   opacity: 1;
 }
 
-a {
-  color: #3e9bff !important; /* 링크 스타일 파란색 */
-  text-decoration: underline !important; /* 밑줄 */
-  cursor: pointer !important; /* 마우스 오버 시 포인터 */
+.post-content a[href] {
+  color: #3e9bff;
+  text-decoration: underline;
+  cursor: pointer;
 }

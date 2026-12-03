@@ -5,14 +5,10 @@ import { useParams, useRouter } from "next/navigation";
 import { db } from "@/libs/firebaseConfig";
 import { doc, getDoc, writeBatch } from "firebase/firestore";
 import LoadingModal from "@/components/LoadingModal";
-import Slider from "react-slick";
-import "slick-carousel/slick/slick.css";
-import "slick-carousel/slick/slick-theme.css";
-import ImageModal from "@/components/ImageModal";
+import CharacterAlbum from "@/components/CharacterAlbum";
 import { fetchImagesFromStorage } from "@/utils/Storage";
 import FormatText from "@/utils/FormatText";
 import { useYearContext } from "@/contexts/YearContext";
-import { useImageNavigator } from "@/utils/useImageNavigator";
 
 export default function CharacterDetailPage() {
   const router = useRouter();
@@ -28,7 +24,6 @@ export default function CharacterDetailPage() {
 
   const [imageUrls, setImageUrls] = useState<string[]>([]);
 
-  const { selectedItem, open, close, next, prev } = useImageNavigator<string>([imageUrls]);
   const [imageError, setImageError] = useState(false);
   const [imagesLoading, setImagesLoading] = useState(false);
 
@@ -111,45 +106,8 @@ export default function CharacterDetailPage() {
       {imagesLoading && <p role="status" className="text-gray-400">이미지를 불러오는 중입니다.</p>}
       {imageError && <p role="alert" className="text-gray-400">이미지를 불러오지 못했습니다.</p>}
 
-      {/* 캐릭터 이미지 슬라이더 */}
       {imageUrls.length > 0 && (
-        <div className="relative flex justify-center">
-          <div className="w-full max-w-5xl">
-            <Slider
-              lazyLoad="ondemand"
-              dots={true}
-              infinite={imageUrls.length > 1}
-              speed={100}
-              slidesToShow={1}
-              slidesToScroll={1}
-              arrows
-              adaptiveHeight
-              responsive={[
-                {
-                  breakpoint: 768,
-                  settings: {
-                    dots: false,    // 모바일에서 dots 비활성화
-                  },
-                },
-              ]}
-            >
-              {imageUrls.map((img, index) => (
-                <div key={index} className="flex justify-center">
-                  <div className="text-xs pb-2">
-                    <span className="text-green-300">{index + 1}</span> / {imageUrls.length}
-                  </div>
-
-                  <img
-                    src={img}
-                    alt={`${character.name} 이미지 ${index + 1}`}
-                    className="rounded-lg w-full max-h-[712px] object-contain cursor-pointer hover:scale-105 transition-transform"
-                    onClick={() => open(0, index)}
-                  />
-                </div>
-              ))}
-            </Slider>
-          </div>
-        </div>
+        <CharacterAlbum key={decodedId} images={imageUrls} name={character.name || "캐릭터"} />
       )}
 
       {/* 캐릭터 이름 및 소속 */}
@@ -215,15 +173,6 @@ export default function CharacterDetailPage() {
         </div>
       )}
 
-      {/* 이미지 확대 모달 */}
-        {selectedItem && (
-          <ImageModal
-            imageUrl={selectedItem}
-            onClose={close}
-            onNext={next}
-            onPrev={prev}
-          />
-        )}
     </div>
   );
 }

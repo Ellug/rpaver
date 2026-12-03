@@ -182,7 +182,7 @@ export default function TiptapEditor({ content, onChange, onImageUpload }: Tipta
       <EditorContent
         editor={editor}
         onClick={() => editor?.commands.focus()}
-        className="text-white min-h-[300px] bg-gray-800 p-4 rounded-md"
+        className="post-content text-white min-h-[300px] bg-gray-800 p-4 rounded-md"
       />
     </div>
   );

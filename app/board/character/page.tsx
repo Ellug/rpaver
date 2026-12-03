@@ -24,7 +24,7 @@ const columns: Column[] = [
     key: "age",
     label: "나이",
     value: (char: Character, currentYear: number) =>
-      currentYear ? (char.birth ? currentYear - parseInt(char.birth, 10) : "-") : "-",
+      Number.isFinite(currentYear) && char.birth ? currentYear - parseInt(char.birth, 10) : "-",
   },
   { key: "gender", label: "성별" },
   { key: "unit", label: "유닛" },
@@ -48,6 +48,8 @@ export default function CharacterPage() {
   const router = useRouter();
   const { characters, loading, failed } = useCharacters();
   const { currentYear, setCurrentYear } = useYearContext();
+  const [yearCleared, setYearCleared] = useState(false);
+  const yearInput = yearCleared ? "" : currentYear;
 
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
   const [searchTerm, setSearchTerm] = useState<string>("");
@@ -96,7 +98,8 @@ export default function CharacterPage() {
   const handleYearChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const inputValue = event.target.value;
     if (/^\d*$/.test(inputValue)) {
-      setCurrentYear(inputValue);
+      setYearCleared(inputValue === "");
+      if (inputValue) setCurrentYear(inputValue);
     }
   };
 
@@ -151,8 +154,10 @@ export default function CharacterPage() {
             <input
               id="yearInput"
               type="text"
-              value={currentYear}
+              value={yearInput}
               onChange={handleYearChange}
+              onBlur={() => setYearCleared(false)}
+              inputMode="numeric"
               className="w-20 px-2 py-1 border border-gray-300 rounded-md text-black text-center focus:ring focus:ring-blue-200"
               placeholder="연도 입력"
             />
@@ -239,7 +244,7 @@ export default function CharacterPage() {
                 {columns.map((col) => (
                   <td key={col.key} className={`border px-4 py-3 ${col.mobile ? "" : "hidden md:table-cell"}`}>
                     {"value" in col
-                      ? col.value(char, currentYear ? parseInt(currentYear, 10) : NaN)
+                      ? col.value(char, parseInt(yearInput, 10))
                       : highlightText(char[col.key as keyof Character] || "-")}
                   </td>
                 ))}
